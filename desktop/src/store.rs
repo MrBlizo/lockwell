@@ -109,6 +109,36 @@ pub struct PairedBrowser {
     pub last_used: u64,
 }
 
+/// How the generator was last set up.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneratorPrefs {
+    /// "random", "passphrase" or "pin".
+    pub mode: String,
+    pub password: lockwell_core::generator::PasswordOptions,
+    pub passphrase: lockwell_core::generator::PassphraseOptions,
+    pub pin_length: usize,
+}
+
+impl Default for GeneratorPrefs {
+    fn default() -> Self {
+        GeneratorPrefs { mode: "random".into(), password: Default::default(), passphrase: Default::default(), pin_length: 6 }
+    }
+}
+
+impl GeneratorPrefs {
+    /// A new secret made the way these settings say (a PIN mode gives a full password:
+    /// a sign-up form wants a password, not a PIN).
+    pub fn generate(&self, allow_pin: bool) -> zeroize::Zeroizing<String> {
+        use lockwell_core::generator;
+        match self.mode.as_str() {
+            "passphrase" => generator::generate_passphrase(&self.passphrase),
+            "pin" if allow_pin => generator::generate_pin(self.pin_length),
+            _ => generator::generate_password(&self.password),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -127,6 +157,8 @@ pub struct Settings {
     pub site_icons: bool,
     /// Look for a new version on GitHub when Lockwell starts.
     pub auto_update: bool,
+    /// The generator's last settings (also used for passwords suggested in the browser).
+    pub generator: GeneratorPrefs,
     pub paired_browsers: Vec<PairedBrowser>,
 }
 
@@ -142,6 +174,7 @@ impl Default for Settings {
             breach_check: false,
             site_icons: true,
             auto_update: true,
+            generator: GeneratorPrefs::default(),
             paired_browsers: Vec::new(),
         }
     }

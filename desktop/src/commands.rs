@@ -764,6 +764,11 @@ pub async fn generate_password(options: PasswordOptions) -> Res<String> {
 }
 
 #[tauri::command]
+pub async fn generate_pin(length: usize) -> Res<String> {
+    Ok(generator::generate_pin(length).to_string())
+}
+
+#[tauri::command]
 pub async fn generate_passphrase(options: PassphraseOptions) -> Res<String> {
     Ok(generator::generate_passphrase(&options).to_string())
 }
@@ -802,11 +807,7 @@ pub async fn breach_check(state: State<'_, AppState>) -> Res<BreachReport> {
     })?;
     let checked = work.len();
     tauri::async_runtime::spawn_blocking(move || {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .tls_config(ureq::tls::TlsConfig::builder().provider(ureq::tls::TlsProvider::NativeTls).build())
-            .timeout_global(Some(std::time::Duration::from_secs(20)))
-            .build()
-            .into();
+        let agent = crate::net::agent(std::time::Duration::from_secs(20));
         let mut ranges: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         let mut breached = Vec::new();
         for (prefix, suffix, mut entry) in work {
@@ -814,7 +815,6 @@ pub async fn breach_check(state: State<'_, AppState>) -> Res<BreachReport> {
                 let body = agent
                     .get(format!("{}{}", breach::RANGE_URL, prefix))
                     .header("Add-Padding", "true")
-                    .header("User-Agent", "Lockwell-password-manager")
                     .call()
                     .map_err(|e| format!("The breach check couldn't reach Have I Been Pwned: {e}"))?
                     .body_mut()

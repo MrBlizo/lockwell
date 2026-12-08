@@ -22,6 +22,7 @@ export interface Settings {
   breach_check: boolean;
   site_icons: boolean;
   auto_update: boolean;
+  generator: GeneratorPrefs;
   paired_browsers: PairedBrowser[];
 }
 
@@ -121,6 +122,11 @@ export interface PasswordOptions {
   digits: boolean;
   symbols: boolean;
   exclude_lookalikes: boolean;
+  min_digits: number;
+  min_symbols: number;
+  symbol_set: string;
+  exclude: string;
+  start_with_letter: boolean;
 }
 
 export interface PassphraseOptions {
@@ -128,6 +134,14 @@ export interface PassphraseOptions {
   separator: string;
   capitalize: boolean;
   include_number: boolean;
+  include_symbol: boolean;
+}
+
+export interface GeneratorPrefs {
+  mode: "random" | "passphrase" | "pin";
+  password: PasswordOptions;
+  passphrase: PassphraseOptions;
+  pin_length: number;
 }
 
 export interface HealthEntry {
@@ -214,6 +228,7 @@ export const api = {
 
   generatePassword: (options: PasswordOptions) => invoke<string>("generate_password", { options }),
   generatePassphrase: (options: PassphraseOptions) => invoke<string>("generate_passphrase", { options }),
+  generatePin: (length: number) => invoke<string>("generate_pin", { length }),
   health: () => invoke<HealthReport>("health_report"),
   breachCheck: () => invoke<BreachReport>("breach_check"),
   updateStatus: () => invoke<{ version: string; enabled: boolean }>("update_status"),

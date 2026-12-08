@@ -8,6 +8,7 @@ pub mod browsers;
 pub mod commands;
 pub mod hello;
 pub mod icons;
+pub mod net;
 pub mod platform;
 pub mod store;
 pub mod updates;
@@ -158,6 +159,7 @@ pub fn run() {
             commands::open_url,
             commands::generate_password,
             commands::generate_passphrase,
+            commands::generate_pin,
             commands::health_report,
             commands::breach_check,
             commands::import_csv,

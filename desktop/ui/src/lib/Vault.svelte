@@ -79,6 +79,10 @@
   const tags = $derived([...new Set(items.flatMap((i) => i.tags))].sort((a, b) => a.localeCompare(b)));
   const vaultName = (id: string) => vaults.find((v) => v.id === id)?.name ?? "";
   const inTrash = $derived(filter.type === "trash");
+  // In a category, "add" makes that kind of item.
+  const newKind = $derived<ItemKind>(filter.type === "kind" ? filter.kind : "login");
+  const addLabel = (k: ItemKind) =>
+    ({ login: "Add a login", secure_note: "Add a secure note", credit_card: "Add a credit card", identity: "Add an identity", api_credential: "Add an API credential" })[k];
 
   const filtered = $derived.by(() => {
     const f = filter;
@@ -223,7 +227,7 @@
       tick().then(() => search?.focus());
     } else if (ctrl && k === "n") {
       e.preventDefault();
-      if (!draft) startNew("login");
+      if (!draft) startNew(newKind);
     } else if (ctrl && k === "c" && !typing && page === "items" && !draft && selectedId && !inTrash) {
       if (!window.getSelection()?.toString()) {
         e.preventDefault();
@@ -368,8 +372,8 @@
             {:else if inTrash}
               <p>The trash is empty.</p>
             {:else}
-              <p>No items here yet.</p>
-              <button class="btn small" onclick={() => startNew("login")}><Icon name="plus" size={14} /> Add a login</button>
+              <p>No {filter.type === "kind" ? KIND_PLURAL[newKind].replace("API", "api").toLowerCase().replace("api", "API") : "items"} here yet.</p>
+              <button class="btn small" onclick={() => startNew(newKind)}><Icon name="plus" size={14} /> {addLabel(newKind)}</button>
             {/if}
           </div>
         {/each}
