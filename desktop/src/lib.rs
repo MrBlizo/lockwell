@@ -8,6 +8,7 @@ pub mod browsers;
 pub mod attachments;
 pub mod commands;
 pub mod extension;
+pub mod packaged;
 pub mod guard;
 pub mod hello;
 pub mod icons;
@@ -206,7 +207,11 @@ pub fn run() {
         .setup(move |app| {
             // Keep Lockwell's copy of the browser extension current (it may have just updated).
             if !demo {
-                std::thread::spawn(extension::refresh);
+                std::thread::spawn(|| {
+                    extension::refresh();
+                    // After an update the host may live in a new folder (Store versions do).
+                    browsers::refresh_manifest();
+                });
             }
             let hide_from_capture = !demo && app.state::<AppState>().settings().hide_from_capture;
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

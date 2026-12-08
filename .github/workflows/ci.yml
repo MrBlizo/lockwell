@@ -43,15 +43,32 @@ jobs:
         run: '& .\ui\node_modules\.bin\tauri.cmd build' 
 
       - name: Pack the extension
+        run: node scripts/pack-extension.mjs ci-out
+
+      - name: Store package (MSIX)
         shell: pwsh
-        run: Compress-Archive -Path extension\* -DestinationPath lockwell-extension.zip
+        run: |
+          $v = (Get-Content desktop\tauri.conf.json -Raw | ConvertFrom-Json).version
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          if (-not $sdk) { throw "The Windows SDK (makeappx, makepri) wasn't found on the runner." }
+          $pkg = "build-msix"
+          New-Item -ItemType Directory -Force -Path "$pkg\Assets", ci-out | Out-Null
+          Copy-Item target\release\lockwell.exe, target\release\lockwell-host.exe $pkg
+          Copy-Item desktop\msix\Assets\* "$pkg\Assets"
+          (Get-Content desktop\msix\AppxManifest.xml -Raw).Replace("{VERSION}", "$v.0") | Set-Content -Encoding utf8 "$pkg\AppxManifest.xml"
+          & "$($sdk.FullName)\makepri.exe" createconfig /cf build-msix-priconfig.xml /dq en-US /o
+          if ($LASTEXITCODE) { throw "makepri createconfig failed" }
+          & "$($sdk.FullName)\makepri.exe" new /pr $pkg /cf build-msix-priconfig.xml /mn "$pkg\AppxManifest.xml" /of "$pkg\resources.pri" /o
+          if ($LASTEXITCODE) { throw "makepri new failed" }
+          & "$($sdk.FullName)\makeappx.exe" pack /d $pkg /p "ci-out\Lockwell_${v}_x64_store.msix" /o
+          if ($LASTEXITCODE) { throw "makeappx pack failed" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: lockwell-windows
           path: |
             target/release/bundle/msi/*.msi
-            lockwell-extension.zip
+            ci-out/*
 
   linux-tests:
     runs-on: ubuntu-latest

@@ -620,7 +620,11 @@
         {/if}
       </div>
     {:else}
-      <p class="muted">This copy of Lockwell {updates.version} doesn't update itself. Download new versions from the GitHub releases page.</p>
+      {#if updates.store}
+        <p class="muted">Lockwell {updates.version}, from the Microsoft Store. The Store keeps it up to date.</p>
+      {:else}
+        <p class="muted">This copy of Lockwell {updates.version} doesn't update itself. Download new versions from the GitHub releases page.</p>
+      {/if}
     {/if}
   </section>
 
