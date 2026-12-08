@@ -12,12 +12,15 @@
 ## What it does
 
 - **Vaults and items** — logins, secure notes, credit cards, identities and API credentials, in as many vaults as you like (Personal, Work…), with tags, favourites and fast fuzzy search.
-- **Browser extension** — fills and saves logins in Chrome, Edge, Brave and Opera GX through a private connection to the app. It offers to save a login after you sign in, and to update it when the password changed.
+- **Browser extension** — fills and saves logins in Chrome, Edge, Brave and Opera GX through a private connection to the app. It offers to save a login after you sign in or sign up, and to update it when the password changed. On sign-up pages it suggests a strong password; on checkout and address forms it fills your credit cards and identities.
 - **Windows Hello** — unlock with your face, fingerprint or PIN.
 - **Trash and password history** — deleted items can be restored for 30 days; each item keeps its last 10 passwords.
 - **Move and copy between vaults.**
 - **One-time codes (TOTP)** built in, with a countdown ring, and filled by the extension too.
-- **Password generator** — random passwords or passphrases (EFF word list).
+- **Password generator** — random passwords (up to 128 characters, with minimum digits and symbols, your own symbol set and excluded characters), passphrases (EFF word list) or PINs.
+- **Sync through OneDrive** — keep the vault in any synced folder (OneDrive, Dropbox…). Changes made on different PCs are merged item by item; OneDrive only ever sees the encrypted file.
+- **File attachments** — up to 25 MB per file, encrypted with the vault key.
+- **Quick Access** — press **Ctrl+Shift+Space** anywhere to find an item and copy its username, password or one-time code.
 - **Health** — weak, reused and old passwords, checked on your PC; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords.
 - **Import** from 1Password, Bitwarden, Chrome and Firefox CSV exports; encrypted backup and restore.
 - **Website icons** — each login shows its site's own icon, fetched from that site (not a third-party icon service) and kept encrypted with your vault. Can be turned off.
@@ -26,17 +29,21 @@
 
 | | |
 |---|---|
-| <img src="docs/screenshots/vault-light.png" alt="Light theme with password history" /> | <img src="docs/screenshots/health.png" alt="Health and breach check" /> |
+| <img src="docs/screenshots/vault-light.png" alt="Light theme with attachments and password history" /> | <img src="docs/screenshots/health.png" alt="Health and breach check" /> |
 | <img src="docs/screenshots/extension-fill.png" alt="Filling a login in the browser" /> | <img src="docs/screenshots/pairing.png" alt="Approving a browser" /> |
+| <img src="docs/screenshots/extension-signup.png" alt="A suggested password on a sign-up page" /> | <img src="docs/screenshots/extension-card.png" alt="Filling a credit card at checkout" /> |
+| <img src="docs/screenshots/quick-access.png" alt="Quick Access" /> | <img src="docs/screenshots/sync.png" alt="Vault location and OneDrive sync" /> |
+| <img src="docs/screenshots/generator.png" alt="Password generator" /> | |
 
 *Screenshots use made-up sample data.*
 
 ## Security in short
 
-- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`). No account, no cloud, no telemetry. Lockwell goes online only to check GitHub for updates, to ask websites for their icons, and for the breach check when you run it.
-- Master password → **Argon2id** (64 MiB, 3 passes) → wraps a random 256-bit vault key → every item is encrypted with **XChaCha20-Poly1305**, and the file is authenticated so any change is detected.
+- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`, or a folder you choose such as OneDrive). No account, no Lockwell server, no telemetry. Lockwell goes online only to check GitHub for updates, to ask websites for their icons, and for the breach check when you run it.
+- Master password → **Argon2id** (256 MiB, 3 passes) → wraps a random 256-bit vault key → every item is encrypted with **XChaCha20-Poly1305**, and the file is authenticated so any change is detected.
 - Changing the master password replaces the vault key, re-encrypts everything and removes old backups.
-- The window never holds keys; copying happens in Rust and the clipboard is cleared after 30 seconds.
+- After 3 wrong master passwords, each further try waits longer (up to 5 minutes).
+- The window never holds keys; copying happens in Rust and the clipboard is cleared after 30 seconds. Lockwell's windows are hidden from screenshots and screen sharing.
 - The extension only gets logins for the site you're on, only after you've approved that browser with a 6-digit code, and nothing while Lockwell is locked.
 
 Full details: [docs/SECURITY.md](docs/SECURITY.md). Lockwell has **not** been independently audited.
