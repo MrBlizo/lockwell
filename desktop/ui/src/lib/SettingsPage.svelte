@@ -7,6 +7,7 @@
   import { toast } from "./toast.svelte";
   import Icon from "./Icon.svelte";
   import StrengthMeter from "./StrengthMeter.svelte";
+  import EmergencyKit from "./EmergencyKit.svelte";
 
   let { settings, vaults, location, demo, onSettings, onChanged, onRefresh, onLocked }: {
     settings: Settings;
@@ -18,6 +19,8 @@
     onRefresh: () => Promise<void>;
     onLocked?: () => void;
   } = $props();
+
+  let showKit = $state(false);
 
   // ---- Windows Hello
   let hello = $state<{ available: boolean; enabled: boolean } | null>(null);
@@ -367,6 +370,14 @@
   </section>
 
   <section class="card">
+    <h2>Emergency Kit</h2>
+    <p class="muted">A page to print or save as PDF, with where your vault is and how to open it on a new computer. There's no account and nobody can reset your master password, so keep it with your important papers.</p>
+    <div class="btns">
+      <button class="btn" onclick={() => (showKit = true)} disabled={demo}><Icon name="kit" size={16} /> Open Emergency Kit…</button>
+    </div>
+  </section>
+
+  <section class="card">
     <h2>Vaults</h2>
     {#each vaults as v (v.id)}
       <div class="row">
@@ -552,6 +563,10 @@
       </div>
     </form>
   </div>
+{/if}
+
+{#if showKit}
+  <EmergencyKit onClose={() => (showKit = false)} />
 {/if}
 
 <style>

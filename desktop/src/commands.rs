@@ -1377,6 +1377,56 @@ pub async fn vault_location(state: State<'_, AppState>) -> Res<VaultLocation> {
     })
 }
 
+/// On a new computer: use the vault that is already in `folder` (for example
+/// one in OneDrive that was moved there on another computer), instead of
+/// creating one. Lockwell then asks for that vault's master password.
+#[tauri::command]
+pub async fn join_vault_folder(state: State<'_, AppState>, folder: String) -> Res<()> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    if state.vault_file().exists() {
+        return Err("This computer already has a vault. Use Settings → Vault location & sync instead.".into());
+    }
+    let dir = PathBuf::from(folder.trim());
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err("Choose an existing folder.".into());
+    }
+    let file = store::vault_path(&dir);
+    let bytes = std::fs::read(&file).map_err(|_| {
+        format!("There's no Lockwell vault ({}) in that folder. Choose the folder that holds it, for example OneDrive\\Lockwell.", store::VAULT_FILE)
+    })?;
+    lockwell_core::vault::parse_file(&bytes)
+        .map_err(|e| format!("The file {} in that folder isn't a vault Lockwell can read ({e}).", store::VAULT_FILE))?;
+    let mut s = state.settings();
+    s.vault_folder = if same_dir(&dir, &state.dir) { String::new() } else { dir.display().to_string() };
+    state.replace_settings(s, true);
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct EmergencyKit {
+    vault_id: String,
+    folder: String,
+    custom_folder: bool,
+    created: u64,
+    computer: String,
+}
+
+/// What goes on the printable Emergency Kit. Nothing secret: the person writes
+/// the master password on the paper by hand, if they want to.
+#[tauri::command]
+pub async fn emergency_kit(state: State<'_, AppState>) -> Res<EmergencyKit> {
+    let (vault_id, created) = state.with_vault_ro(|v| (v.header().vault_uuid.clone(), v.header().created))?;
+    Ok(EmergencyKit {
+        vault_id,
+        folder: state.vault_dir().display().to_string(),
+        custom_folder: !state.settings().vault_folder.trim().is_empty(),
+        created,
+        computer: std::env::var("COMPUTERNAME").unwrap_or_default(),
+    })
+}
+
 #[derive(Serialize)]
 pub struct MoveResult {
     /// Lockwell switched to a different vault that was already in the folder

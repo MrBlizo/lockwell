@@ -180,6 +180,8 @@ pub fn run() {
             commands::pair_decide,
             commands::pending_pairs,
             commands::vault_location,
+            commands::join_vault_folder,
+            commands::emergency_kit,
             commands::move_vault,
             commands::reset_vault_location,
             commands::site_icons_cached,

@@ -198,12 +198,22 @@ export interface PairRequest {
 
 export type CsvSource = "auto" | "one_password" | "bitwarden" | "chrome" | "firefox";
 
+export interface EmergencyKitInfo {
+  vault_id: string;
+  folder: string;
+  custom_folder: boolean;
+  created: number;
+  computer: string;
+}
+
 export const api = {
   status: () => invoke<Status>("status"),
   strength: (password: string) => invoke<Strength>("password_strength", { password }),
   createAccount: (password: string) => invoke<void>("create_account", { password }),
   unlock: (password: string) => invoke<void>("unlock", { password }),
   unlockWithHello: () => invoke<void>("unlock_with_hello"),
+  joinVaultFolder: (folder: string) => invoke<void>("join_vault_folder", { folder }),
+  emergencyKit: () => invoke<EmergencyKitInfo>("emergency_kit"),
   lock: () => invoke<void>("lock"),
   changeMasterPassword: (current: string, next: string) =>
     invoke<{ quick_unlock_reset: boolean }>("change_master_password", { current, new: next }),
