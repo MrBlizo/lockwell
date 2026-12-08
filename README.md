@@ -43,12 +43,12 @@ Full details: [docs/SECURITY.md](docs/SECURITY.md). Lockwell has **not** been in
 
 ### The app
 
-Download `lockwell-windows` from the latest successful run on the **Actions** tab (it holds the `.msi` installer and `lockwell-extension.zip`), or build it yourself (below). Install the MSI and open Lockwell.
+Download the `.msi` installer and the extension zip from the [latest release](https://github.com/MrBlizo/lockwell/releases/latest), or build it yourself (below). Install the MSI and open Lockwell. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm (**More info → Run anyway**).
 
 ### The browser extension
 
 1. In Lockwell, open **Settings → Browser extension** and click **Connect browsers**.
-2. Unzip `lockwell-extension.zip` (or use the `extension` folder of this repository).
+2. Unzip `Lockwell-extension_<version>.zip` from the release (or use the `extension` folder of this repository).
 3. Open your browser's extensions page — `chrome://extensions`, `edge://extensions`, `brave://extensions` or `opera://extensions` — turn on **Developer mode**, click **Load unpacked** and choose the folder.
 4. Click the Lockwell button in the toolbar → **Connect to Lockwell**, check that Lockwell shows the same code, and click **Allow**.
 
