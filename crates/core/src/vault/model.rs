@@ -42,7 +42,7 @@ impl FieldKind {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct Field {
     pub id: String,
     /// Built-in role ("username", "password", "url", "otp", "number"...); empty for custom fields.
@@ -62,7 +62,7 @@ impl Field {
 }
 
 /// A value an item's main secret had before it was changed.
-#[derive(Clone, Debug, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct HistoryEntry {
     pub value: String,
     /// When this value stopped being the current one (Unix seconds).
@@ -74,7 +74,7 @@ pub const HISTORY_KEPT: usize = 10;
 /// Items in the trash for longer than this are deleted for good when the vault is saved.
 pub const TRASH_DAYS: u64 = 30;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
 pub struct Item {
     pub id: String,
     pub vault_id: String,
@@ -200,5 +200,38 @@ pub fn template(kind: ItemKind) -> Vec<Field> {
             f("hostname", "Host", Url),
             f("expires", "Expires", Date),
         ],
+    }
+}
+
+// Debug output never shows values: a `{:?}` in a log line, error or panic
+// message must not be able to print a password (security review, Dec 2026).
+impl std::fmt::Debug for Field {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Field")
+            .field("id", &self.id)
+            .field("key", &self.key)
+            .field("kind", &self.kind)
+            .field("value", &format_args!("<{} chars hidden>", self.value.chars().count()))
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for HistoryEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HistoryEntry").field("value", &format_args!("<hidden>")).field("replaced", &self.replaced).finish()
+    }
+}
+
+impl std::fmt::Debug for Item {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Item")
+            .field("id", &self.id)
+            .field("vault_id", &self.vault_id)
+            .field("kind", &self.kind)
+            .field("fields", &self.fields)
+            .field("notes", &format_args!("<hidden>"))
+            .field("history", &self.history.len())
+            .field("trashed", &self.trashed)
+            .finish_non_exhaustive()
     }
 }

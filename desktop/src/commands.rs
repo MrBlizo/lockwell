@@ -116,7 +116,7 @@ impl AppState {
         was
     }
 
-    fn copy(&self, app: &AppHandle, text: &str) -> Res<u32> {
+    pub fn copy(&self, app: &AppHandle, text: &str) -> Res<u32> {
         let secs = self.settings().clipboard_clear_seconds;
         let seq = platform::copy_secret(self.hwnd.load(Ordering::Relaxed), text)?;
         *self.clip_seq.lock().unwrap_or_else(|p| p.into_inner()) = Some(seq);
