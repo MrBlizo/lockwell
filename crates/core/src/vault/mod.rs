@@ -345,15 +345,41 @@ impl Vault {
     /// backup, a synced copy) still opens with the *old* password and hands out
     /// the vault key, which would keep decrypting the current file for ever.
     /// Callers must save right after this and discard older copies they keep.
-    pub fn change_password(&mut self, old: &[u8], new: &[u8], params: Option<KdfParams>) -> Result<(), VaultError> {
-        // Check the old password against the current header first.
+    /// Check `password` against the current header (constant-time on the key).
+    fn verify_password(&self, password: &[u8]) -> Result<(), VaultError> {
         let salt = B64.decode(&self.header.kdf.salt).map_err(|_| VaultError::Corrupt("bad salt".into()))?;
-        let old_kek = crypto::derive_key(old, &salt, &self.header.kdf.params)?;
+        let kek = crypto::derive_key(password, &salt, &self.header.kdf.params)?;
         let hb = header_bytes(&self.header)?;
-        let check = crypto::unwrap_key(&old_kek, &self.wrapped_key, &aad("lockwell/key/v1", &[&hb]))?;
+        let check = crypto::unwrap_key(&kek, &self.wrapped_key, &aad("lockwell/key/v1", &[&hb]))?;
         if !bool::from(subtle::ConstantTimeEq::ct_eq(&check.expose_secret()[..], &self.vault_key.expose_secret()[..])) {
             return Err(VaultError::WrongPasswordOrTamperedHeader);
         }
+        Ok(())
+    }
+
+    /// Protect the vault key with costlier key-derivation settings, keeping the
+    /// same password and vault key (so items, Windows Hello and backups keep
+    /// working). Returns `false` when the vault already uses at least `params`.
+    pub fn strengthen_kdf(&mut self, password: &[u8], params: KdfParams) -> Result<bool, VaultError> {
+        let target = self.header.kdf.params.max_with(params);
+        if target == self.header.kdf.params {
+            return Ok(false);
+        }
+        target.validate()?;
+        self.verify_password(password)?;
+        let new_salt = crypto::random_bytes::<SALT_LEN>();
+        let mut header = self.header.clone();
+        header.kdf = KdfHeader { algorithm: "argon2id".into(), params: target, salt: B64.encode(new_salt) };
+        let kek = crypto::derive_key(password, &new_salt, &target)?;
+        let hb = header_bytes(&header)?;
+        self.wrapped_key = crypto::wrap_key(&kek, &self.vault_key, &aad("lockwell/key/v1", &[&hb]))?;
+        self.header = header;
+        Ok(true)
+    }
+
+    pub fn change_password(&mut self, old: &[u8], new: &[u8], params: Option<KdfParams>) -> Result<(), VaultError> {
+        // Check the old password against the current header first.
+        self.verify_password(old)?;
         let params = params.unwrap_or(self.header.kdf.params);
         params.validate()?;
         let new_salt = crypto::random_bytes::<SALT_LEN>();

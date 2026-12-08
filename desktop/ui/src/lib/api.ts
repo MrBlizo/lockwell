@@ -23,6 +23,7 @@ export interface Settings {
   site_icons: boolean;
   auto_update: boolean;
   generator: GeneratorPrefs;
+  hide_from_capture: boolean;
   paired_browsers: PairedBrowser[];
 }
 

@@ -36,7 +36,10 @@ pub struct KdfParams {
 }
 
 impl KdfParams {
-    pub const DEFAULT: KdfParams = KdfParams { memory_kib: 64 * 1024, iterations: 3, parallelism: 4 };
+    /// New vaults, and older vaults the next time they are unlocked: 256 MiB of
+    /// memory and 3 passes, so each password guess costs an attacker about a
+    /// second of a fast CPU core and 256 MiB of RAM (was 64 MiB before 1.3).
+    pub const DEFAULT: KdfParams = KdfParams { memory_kib: 256 * 1024, iterations: 3, parallelism: 4 };
     /// Lowest settings a vault file may ask for (stops a downgrade to trivial costs).
     pub const MIN: KdfParams = KdfParams { memory_kib: 8 * 1024, iterations: 1, parallelism: 1 };
     /// Highest settings accepted. The header is only authenticated *after* the

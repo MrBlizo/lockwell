@@ -6,6 +6,7 @@
 pub mod bridge;
 pub mod browsers;
 pub mod commands;
+pub mod guard;
 pub mod hello;
 pub mod icons;
 pub mod net;
@@ -181,6 +182,7 @@ pub fn run() {
             updates::update_install,
         ])
         .setup(move |app| {
+            let hide_from_capture = !demo && app.state::<AppState>().settings().hide_from_capture;
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Lockwell")
                 .inner_size(1240.0, 800.0)
@@ -192,7 +194,9 @@ pub fn run() {
                 .transparent(true)
                 .shadow(true)
                 // Nothing from the window (cache, storage) is kept on disk.
-                .incognito(true);
+                .incognito(true)
+                // Blank in screenshots, screen sharing and recordings (Settings).
+                .content_protected(hide_from_capture);
             // Automated checks open the window behind others without taking focus.
             let background = demo || std::env::var_os("LOCKWELL_TEST_BACKGROUND").is_some();
             if background {
@@ -297,4 +301,11 @@ pub fn run() {
 
 async fn tokio_sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+/// Show or hide all of Lockwell's windows in screenshots and screen sharing.
+pub fn apply_capture_protection(app: &AppHandle, hide: bool) {
+    for w in app.webview_windows().values() {
+        let _ = w.set_content_protected(hide);
+    }
 }

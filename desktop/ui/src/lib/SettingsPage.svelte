@@ -297,6 +297,10 @@
         {#each clipChoices as s}<option value={s}>After {s} seconds</option>{/each}
       </select>
     </div>
+    <label class="row">
+      <div><strong>Hide from screenshots and screen sharing</strong><div class="muted">Lockwell's windows show up blank in screenshots, recordings and shared screens.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.hide_from_capture} onchange={(e) => update({ hide_from_capture: e.currentTarget.checked })} /><span></span></span>
+    </label>
   </section>
 
   <section class="card">
@@ -325,7 +329,7 @@
       <div class="end"><button class="btn primary" disabled={pwBusy || !cur || !next}>{pwBusy ? "Changing…" : "Change master password"}</button></div>
     </form>
     {#if kdf}
-      <p class="faint small">Key derivation: Argon2id · {Math.round(kdf.memory_kib / 1024)} MiB memory · {kdf.iterations} passes · {kdf.parallelism} lanes. Changing it also replaces the vault key and removes old automatic backups.</p>
+      <p class="faint small">Your items are encrypted with XChaCha20-Poly1305 under a random 256-bit vault key. That key is protected by your master password through Argon2id ({Math.round(kdf.memory_kib / 1024)} MiB memory · {kdf.iterations} passes · {kdf.parallelism} lanes), which makes every guess slow and memory-hungry. Changing the password also replaces the vault key and removes old automatic backups.</p>
     {/if}
   </section>
 

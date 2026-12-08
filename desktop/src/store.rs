@@ -157,6 +157,8 @@ pub struct Settings {
     pub site_icons: bool,
     /// Look for a new version on GitHub when Lockwell starts.
     pub auto_update: bool,
+    /// Keep Lockwell's windows out of screenshots, screen sharing and recordings.
+    pub hide_from_capture: bool,
     /// The generator's last settings (also used for passwords suggested in the browser).
     pub generator: GeneratorPrefs,
     pub paired_browsers: Vec<PairedBrowser>,
@@ -175,6 +177,7 @@ impl Default for Settings {
             site_icons: true,
             auto_update: true,
             generator: GeneratorPrefs::default(),
+            hide_from_capture: true,
             paired_browsers: Vec::new(),
         }
     }

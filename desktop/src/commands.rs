@@ -301,9 +301,29 @@ pub async fn create_account(state: State<'_, AppState>, password: String) -> Res
 #[tauri::command]
 pub async fn unlock(state: State<'_, AppState>, password: String) -> Res<()> {
     let password = Zeroizing::new(password);
+    crate::guard::check(&state.dir)?;
     let bytes = Zeroizing::new(std::fs::read(state.vault_file()).map_err(|e| VaultError::Io(e.to_string()).to_string())?);
-    let v = Vault::open(&bytes, password.as_bytes()).map_err(err)?;
+    let v = match Vault::open(&bytes, password.as_bytes()) {
+        Ok(v) => v,
+        Err(VaultError::WrongPasswordOrTamperedHeader) => {
+            let wait = crate::guard::failed(&state.dir);
+            let mut msg = VaultError::WrongPasswordOrTamperedHeader.to_string();
+            if wait > 0 {
+                msg.push_str(&format!(" Too many wrong passwords: wait {wait} seconds before the next try."));
+            }
+            return Err(msg);
+        }
+        Err(e) => return Err(err(e)),
+    };
+    crate::guard::succeeded(&state.dir);
+    let weaker = v.kdf_params() != v.kdf_params().max_with(KdfParams::default());
     *state.lock_vault() = Some(v);
+    // Vaults made before 1.3 used lighter key derivation: re-protect the vault
+    // key with today's settings now that we have the password. Same password,
+    // same vault key; if this fails the vault simply stays as it was.
+    if weaker && !state.demo {
+        let _ = state.with_vault(true, |v| v.strengthen_kdf(password.as_bytes(), KdfParams::default()).map(|_| ()).map_err(err));
+    }
     Ok(())
 }
 
@@ -327,11 +347,17 @@ pub async fn change_master_password(state: State<'_, AppState>, current: String,
     }
     state.with_vault(true, |v| {
         let params = v.kdf_params().max_with(KdfParams::default());
+        crate::guard::check(&state.dir)?;
         v.change_password(current.as_bytes(), new.as_bytes(), Some(params)).map_err(|e| match e {
-            VaultError::WrongPasswordOrTamperedHeader => "The current master password is not correct.".to_string(),
+            VaultError::WrongPasswordOrTamperedHeader => {
+                let wait = crate::guard::failed(&state.dir);
+                let extra = if wait > 0 { format!(" Wait {wait} seconds before the next try.") } else { String::new() };
+                format!("The current master password is not correct.{extra}")
+            }
             other => other.to_string(),
         })
     })?;
+    crate::guard::succeeded(&state.dir);
     if state.demo {
         return Ok(PasswordChanged { quick_unlock_reset: false });
     }
@@ -897,7 +923,7 @@ pub async fn get_settings(state: State<'_, AppState>) -> Res<Settings> {
 }
 
 #[tauri::command]
-pub async fn set_settings(state: State<'_, AppState>, settings: Settings) -> Res<Settings> {
+pub async fn set_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Res<Settings> {
     let mut s = settings.sanitized();
     // Paired browsers are only changed by pairing and revoking.
     s.paired_browsers = state.settings().paired_browsers;
@@ -907,6 +933,9 @@ pub async fn set_settings(state: State<'_, AppState>, settings: Settings) -> Res
     if !s.site_icons {
         *state.icons.lock().unwrap_or_else(|p| p.into_inner()) = None;
         crate::icons::delete(&state.dir);
+    }
+    if s.hide_from_capture != state.settings().hide_from_capture {
+        crate::apply_capture_protection(&app, s.hide_from_capture && !state.demo);
     }
     *state.settings.lock().unwrap_or_else(|p| p.into_inner()) = s.clone();
     Ok(s)

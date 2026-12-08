@@ -195,7 +195,7 @@ fn kdf_parameters_read_from_header() {
 
 #[test]
 fn default_kdf_parameters() {
-    assert_eq!(KdfParams::default(), KdfParams { memory_kib: 65536, iterations: 3, parallelism: 4 });
+    assert_eq!(KdfParams::default(), KdfParams { memory_kib: 262144, iterations: 3, parallelism: 4 });
     let mut v = Vault::create(PW, KdfParams::default(), &["Personal"]).unwrap();
     let bytes = v.to_bytes().unwrap();
     assert_eq!(read_kdf_params(&bytes).unwrap(), KdfParams::DEFAULT);
@@ -369,4 +369,23 @@ fn side_data_is_bound_to_vault_key_and_purpose() {
     // A master-password change rotates the vault key: old side data no longer opens.
     v.change_password(PW, b"another long master password", Some(FAST)).unwrap();
     assert!(v.open_side_data("icons", &sealed).is_none());
+}
+
+#[test]
+fn strengthening_the_kdf_keeps_password_and_key() {
+    let mut v = sample_vault();
+    let item_count = v.items.len();
+    let quick = v.wrap_key_for_unlock(&[7u8; 32]).unwrap();
+    let stronger = KdfParams { memory_kib: FAST.memory_kib * 2, iterations: FAST.iterations + 1, parallelism: FAST.parallelism };
+    assert!(v.strengthen_kdf(b"wrong password", stronger).is_err());
+    assert!(v.strengthen_kdf(PW, stronger).unwrap());
+    assert_eq!(v.kdf_params(), stronger);
+    // Already strong enough: nothing to do.
+    assert!(!v.strengthen_kdf(PW, FAST).unwrap());
+    let bytes = v.to_bytes().unwrap();
+    let back = Vault::open(&bytes, PW).unwrap();
+    assert_eq!(back.items.len(), item_count);
+    assert_eq!(back.kdf_params(), stronger);
+    // The vault key didn't change, so Windows Hello's wrapped key still opens it.
+    assert!(Vault::open_with_unlock_key(&bytes, &[7u8; 32], &quick).is_ok());
 }
