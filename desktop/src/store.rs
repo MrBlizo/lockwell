@@ -125,6 +125,8 @@ pub struct Settings {
     pub breach_check: bool,
     /// Show each website's own icon next to its logins (asks the site for it).
     pub site_icons: bool,
+    /// Look for a new version on GitHub when Lockwell starts.
+    pub auto_update: bool,
     pub paired_browsers: Vec<PairedBrowser>,
 }
 
@@ -139,6 +141,7 @@ impl Default for Settings {
             browser_integration: true,
             breach_check: false,
             site_icons: true,
+            auto_update: true,
             paired_browsers: Vec::new(),
         }
     }
@@ -228,6 +231,7 @@ mod tests {
         let s = Settings::load(&dir);
         assert_eq!(s.theme, "dark");
         assert!(s.site_icons);
+        assert!(s.auto_update);
         assert_eq!(s.autolock_minutes, 480);
         assert_eq!(s.clipboard_clear_seconds, 5);
         assert!(!s.breach_check);

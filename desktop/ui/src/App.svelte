@@ -7,6 +7,8 @@
   import TitleBar from "./lib/TitleBar.svelte";
   import Icon from "./lib/Icon.svelte";
   import { toasts, toast } from "./lib/toast.svelte";
+  import { updates, loadUpdateStatus, announce, installUpdate } from "./lib/updates.svelte";
+  import type { UpdateInfo } from "./lib/api";
 
   let status = $state<Status | null>(null);
   let settings = $state<Settings | null>(null);
@@ -30,6 +32,7 @@
 
   onMount(() => {
     refresh();
+    loadUpdateStatus();
     api.pendingPairs().then((p) => (pairs = p)).catch(() => {});
     const reasons: Record<string, string> = {
       idle: "Locked after being idle",
@@ -46,6 +49,7 @@
       listen<PairRequest>("pair-request", (e) => {
         if (!pairs.some((p) => p.id === e.payload.id)) pairs.push(e.payload);
       }),
+      listen<UpdateInfo>("update-available", (e) => announce(e.payload)),
       listen("vault-changed", () => {
         vaultTick++;
         toast("Saved from your browser", "ok");
@@ -72,6 +76,17 @@
 
 <div class="frame">
   <TitleBar subtitle={status?.demo ? "Sample data" : ""} split={status?.state === "unlocked"} />
+  {#if updates.available && !updates.dismissed}
+    <div class="update" role="status">
+      <Icon name="download" size={16} />
+      <span><strong>Lockwell {updates.available.version}</strong> is available. You have {updates.available.current}.</span>
+      {#if updates.message}<span class="uerr">{updates.message}</span>{/if}
+      <button class="btn small primary" onclick={installUpdate} disabled={updates.installing}>
+        {updates.installing ? "Downloading…" : "Install and restart"}
+      </button>
+      <button class="btn small ghost" onclick={() => (updates.dismissed = true)} disabled={updates.installing}>Later</button>
+    </div>
+  {/if}
   <div class="body">
     {#if status === null}
       <div class="boot"></div>
@@ -120,6 +135,35 @@
   .body {
     flex: 1;
     min-height: 0;
+  }
+  .update {
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    z-index: 60;
+    width: min(520px, calc(100vw - 36px));
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    font-size: 13px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    color: var(--text);
+    animation: rise 0.2s ease-out;
+  }
+  .update :global(svg) {
+    color: var(--accent);
+  }
+  .update span {
+    flex: 1;
+  }
+  .update .uerr {
+    flex: none;
+    color: var(--danger);
   }
   .boot {
     height: 100%;

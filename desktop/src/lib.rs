@@ -10,6 +10,7 @@ pub mod hello;
 pub mod icons;
 pub mod platform;
 pub mod store;
+pub mod updates;
 
 use commands::AppState;
 use std::path::PathBuf;
@@ -117,6 +118,8 @@ pub fn run() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::PendingUpdate::default())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             commands::status,
@@ -171,6 +174,9 @@ pub fn run() {
             commands::pending_pairs,
             commands::site_icons_cached,
             commands::site_icons_fetch,
+            updates::update_status,
+            updates::update_check,
+            updates::update_install,
         ])
         .setup(move |app| {
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -236,6 +242,16 @@ pub fn run() {
                     }
                 });
                 start_bridge(handle.clone());
+                // Look for a new version on GitHub, a few seconds after start.
+                if updates::enabled() && handle.state::<AppState>().settings().auto_update {
+                    let h5 = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        tokio_sleep(Duration::from_secs(6)).await;
+                        if let Ok(Some(info)) = updates::check(&h5).await {
+                            let _ = tauri::Emitter::emit(&h5, "update-available", info);
+                        }
+                    });
+                }
             }
 
             if let Some(path) = shot.clone() {
@@ -275,4 +291,8 @@ pub fn run() {
             handle.state::<AppState>().lock_now();
         }
     });
+}
+
+async fn tokio_sleep(d: Duration) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
 }

@@ -21,7 +21,14 @@ export interface Settings {
   browser_integration: boolean;
   breach_check: boolean;
   site_icons: boolean;
+  auto_update: boolean;
   paired_browsers: PairedBrowser[];
+}
+
+export interface UpdateInfo {
+  version: string;
+  current: string;
+  notes: string;
 }
 
 export interface Status {
@@ -209,6 +216,9 @@ export const api = {
   generatePassphrase: (options: PassphraseOptions) => invoke<string>("generate_passphrase", { options }),
   health: () => invoke<HealthReport>("health_report"),
   breachCheck: () => invoke<BreachReport>("breach_check"),
+  updateStatus: () => invoke<{ version: string; enabled: boolean }>("update_status"),
+  updateCheck: () => invoke<UpdateInfo | null>("update_check"),
+  updateInstall: () => invoke<void>("update_install"),
   siteIconsCached: (hosts: string[]) => invoke<Record<string, string>>("site_icons_cached", { hosts }),
   siteIconsFetch: (hosts: string[]) => invoke<Record<string, string>>("site_icons_fetch", { hosts }),
 

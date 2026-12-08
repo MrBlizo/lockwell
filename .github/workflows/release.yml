@@ -1,8 +1,10 @@
 name: Release
 
 # Publishing a GitHub Release (with a tag like v1.1.0) builds Lockwell on Windows
-# from that tag and attaches the installer, the browser extension and their
-# SHA-256 checksums to the release.
+# from that tag and attaches the installer, the browser extension, their SHA-256
+# checksums and latest.json (which installed copies of Lockwell read to update
+# themselves). The installer is signed for updates with the key in the
+# TAURI_SIGNING_PRIVATE_KEY secret; Lockwell checks that signature before installing.
 on:
   release:
     types: [published]
@@ -38,7 +40,13 @@ jobs:
       - name: Installer
         working-directory: desktop
         shell: pwsh
-        run: '& .\ui\node_modules\.bin\tauri.cmd build'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "The TAURI_SIGNING_PRIVATE_KEY secret is missing, so the update couldn't be signed. Add it under Settings > Secrets and variables > Actions." }
+          '{"bundle":{"createUpdaterArtifacts":true}}' | Set-Content updater.json
+          & .\ui\node_modules\.bin\tauri.cmd build --config updater.json
 
       - name: Collect files
         shell: pwsh
@@ -46,10 +54,23 @@ jobs:
           $v = "${{ github.event.release.tag_name }}".TrimStart("v")
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           $msi = Get-ChildItem target\release\bundle\msi\*.msi | Select-Object -First 1
-          Copy-Item $msi.FullName "dist\Lockwell_${v}_x64_en-US.msi"
+          $name = "Lockwell_${v}_x64_en-US.msi"
+          Copy-Item $msi.FullName "dist\$name"
+          Copy-Item "$($msi.FullName).sig" "dist\$name.sig"
           Compress-Archive -Path extension\* -DestinationPath "dist\Lockwell-extension_${v}.zip"
           Get-ChildItem dist | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
+          # What installed copies of Lockwell read to find and verify this update.
+          $sig = (Get-Content "dist\$name.sig" -Raw).Trim()
+          $url = "https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/$name"
+          $entry = @{ signature = $sig; url = $url }
+          @{
+            version = $v
+            notes = "Lockwell $v. See the release on GitHub for what's new."
+            pub_date = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            platforms = @{ "windows-x86_64" = $entry; "windows-x86_64-msi" = $entry }
+          } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8NoBOM dist\latest.json
+          Get-Content dist\latest.json
 
       - uses: softprops/action-gh-release@v2
         with:

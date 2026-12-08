@@ -1,5 +1,6 @@
 <script lang="ts">
   import { clearIcons } from "./siteIcons.svelte";
+  import { updates, checkForUpdates, installUpdate } from "./updates.svelte";
   import { onMount } from "svelte";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { api, errText, formatDate, relativeDays, type BridgeStatus, type CsvSource, type Settings, type Strength, type VaultMeta } from "./api";
@@ -409,9 +410,37 @@
     </div>
   </section>
 
+  <section class="card">
+    <h2>Updates</h2>
+    {#if updates.enabled}
+      <label class="row">
+        <div>
+          <strong>Check for updates automatically</strong>
+          <div class="muted">When Lockwell starts, it asks GitHub whether there's a newer release. Nothing is installed until you choose to, and only an update signed by Lockwell's developer is accepted.</div>
+        </div>
+        <span class="toggle"><input type="checkbox" checked={settings.auto_update} onchange={(e) => update({ auto_update: e.currentTarget.checked })} /><span></span></span>
+      </label>
+      <div class="row">
+        <div>
+          <strong>Lockwell {updates.version}</strong>
+          <div class="muted">
+            {#if updates.available}Version {updates.available.version} is ready to install.{:else if updates.message}{updates.message}{:else}Check GitHub for a newer version now.{/if}
+          </div>
+        </div>
+        {#if updates.available}
+          <button class="btn primary" onclick={installUpdate} disabled={updates.installing}>{updates.installing ? "Downloading…" : "Install and restart"}</button>
+        {:else}
+          <button class="btn" onclick={checkForUpdates} disabled={updates.checking || demo}>{updates.checking ? "Checking…" : "Check for updates"}</button>
+        {/if}
+      </div>
+    {:else}
+      <p class="muted">This copy of Lockwell {updates.version} doesn't update itself. Download new versions from the GitHub releases page.</p>
+    {/if}
+  </section>
+
   <section class="card about">
     <h2>About</h2>
-    <p class="muted">Lockwell 1.1 — Your secrets, kept well. No accounts, no telemetry, no update checks. The only internet request Lockwell can make is the breach check, and only when you turn it on and run it.</p>
+    <p class="muted">Lockwell {updates.version} — Your secrets, kept well. No accounts and no telemetry. Lockwell goes online only to check GitHub for updates, to fetch website icons from the sites themselves, and for the breach check when you run it; each can be turned off above.</p>
     <p class="faint small selectable">Vault folder: {location}</p>
   </section>
 </div>
