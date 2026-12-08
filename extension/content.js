@@ -46,9 +46,21 @@
     const scope = pw.form || document;
     const inputs = [...scope.querySelectorAll("input")].filter((i) => visible(i));
     const before = inputs.slice(0, inputs.indexOf(pw)).filter(isUserish);
-    if (before.length) return before[before.length - 1];
-    // Username-first flows: the page shows only the username.
-    return null;
+    if (!before.length) return null; // Username-first flows: the page showed only the username.
+    // On sign-up forms the field just before the password may be a name or a
+    // phone number: prefer the one that is clearly the email or username.
+    const score = (i) => {
+      const h = `${i.name} ${i.id} ${i.getAttribute("placeholder") || ""} ${i.getAttribute("aria-label") || ""} ${i.labels?.[0]?.textContent || ""}`.toLowerCase();
+      const a = (i.getAttribute("autocomplete") || "").toLowerCase();
+      let n = 0;
+      if (/\b(username|email)\b/.test(a)) n += 4;
+      if (i.type === "email") n += 3;
+      if (/user.?name|e-?mail|login|account|identifier/.test(h)) n += 2;
+      if (/(first|last|full|given|family|sur).?name|phone|mobile|\btel\b|zip|postal|city|street|address|company|birth|code/.test(h) && !/user.?name/.test(h)) n -= 4;
+      return n;
+    };
+    // Highest score; on a tie, the one closest to the password field.
+    return before.reduce((best, i) => (score(i) >= score(best) ? i : best), before[0]);
   }
 
   function loginFields() {
@@ -260,6 +272,8 @@
 
   let anchor = null;
   let anchorMode = "login";
+  // While Lockwell itself fills fields, focusing them mustn't pop the menu open again.
+  let quietUntil = 0;
   function modeFor(el) {
     if (isPassword(el)) return visible(el) ? (isNewPassword(el) ? "signup" : "login") : null;
     if (isCardField(el)) return "card";
@@ -300,7 +314,7 @@
       badge.classList.add("on");
       place();
       // Like a browser's own suggestion: offer a password as soon as an empty new-password field is focused.
-      if (mode === "signup" && changed && !el.value) openMenu();
+      if (mode === "signup" && changed && !el.value && Date.now() > quietUntil) openMenu();
     },
     true,
   );
@@ -403,6 +417,7 @@
     b.addEventListener("click", () => {
       menu.classList.remove("on");
       const targets = newPasswordFields(field);
+      quietUntil = Date.now() + 1500;
       for (const f of targets.length ? targets : [field]) setValue(f, r.password);
       // Not "filled from Lockwell": after the form is sent, Lockwell offers to save it.
       lastFilled = "";
@@ -530,22 +545,28 @@
   let lastOffer = 0;
   function capture() {
     const { user, pw } = loginFields();
+    if (!pw && user?.value) {
+      // A first step that asks only for the email or username: remember it for
+      // the password step on the next page (kept by the extension for a few minutes).
+      send({ cmd: "remember-username", username: user.value });
+      return;
+    }
     const password = pw?.value || "";
     if (!password || password === lastFilled || Date.now() - lastOffer < 1500) return;
     lastOffer = Date.now();
     send({ cmd: "offer-save", username: user?.value || "", password }).then((r) => {
-      if (r?.show) showBar(r.show, user?.value || "", location.hostname);
+      if (r?.show) showBar(r.show, r.username ?? (user?.value || ""), location.hostname);
     });
   }
   document.addEventListener("submit", (e) => {
-    if (e.target instanceof HTMLFormElement && e.target.querySelector("input[type=password]")) capture();
+    if (e.target instanceof HTMLFormElement && (e.target.querySelector("input[type=password]") || loginFields().user)) capture();
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && isPassword(e.target)) capture();
+    if (e.key === "Enter" && (isPassword(e.target) || e.target === loginFields().user)) capture();
   }, true);
   document.addEventListener("click", (e) => {
     const b = e.target instanceof Element ? e.target.closest("button, input[type=submit], [role=button]") : null;
-    if (b && passwords().length && !e.composedPath().includes(hostEl)) capture();
+    if (b && !e.composedPath().includes(hostEl) && (passwords().length || loginFields().user?.value)) capture();
   }, true);
 
   function showBar(kind, username, host) {

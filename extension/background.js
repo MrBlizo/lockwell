@@ -98,8 +98,20 @@ async function fillInto(tabId, origin, itemId) {
 
 const saveKey = (tabId) => `save:${tabId}`;
 
+const userKey = (tabId) => `user:${tabId}`;
+const USER_TTL_MS = 10 * 60_000;
+
+/** The email or username typed on an earlier step of this site's sign-in or sign-up, if any. */
+async function rememberedUsername(t) {
+  const k = userKey(t.tabId);
+  const { [k]: r } = await chrome.storage.session.get(k);
+  if (!r || r.expires < Date.now() || !sameSite(r.origin, t.origin)) return "";
+  return r.username;
+}
+
 async function offerSave(t, username, password) {
   if (!t?.origin || !password) return { show: null };
+  if (!username) username = await rememberedUsername(t);
   const status = await native({ type: "status" });
   if (status.type !== "status" || !status.paired || status.state !== "unlocked") return { show: null };
   const m = await native({ type: "matches", origin: t.origin });
@@ -116,7 +128,7 @@ async function offerSave(t, username, password) {
   await chrome.storage.session.set({
     [saveKey(t.tabId)]: { origin: t.origin, username: username || "", password, kind, expires: Date.now() + SAVE_TTL_MS },
   });
-  return { show: kind };
+  return { show: kind, username: username || "" };
 }
 
 async function pendingSave(t) {
@@ -149,7 +161,7 @@ async function confirmSave(t) {
   return native({ type: "save", origin: p.origin, username: p.username, password: p.password });
 }
 
-chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(saveKey(tabId)));
+chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove([saveKey(tabId), userKey(tabId)]));
 
 // ---------------------------------------------------------------- messages
 
@@ -192,6 +204,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const t = await target(sender);
         if (!sender.tab || !t?.origin) return { type: "error", code: "bad_request", message: "This page can't be filled." };
         return native({ type: msg.cmd === "fill-card" ? "fill_card" : "fill_identity", origin: t.origin, item_id: String(msg.itemId || "") });
+      }
+      case "remember-username": {
+        const t = await target(sender);
+        const username = String(msg.username || "").trim().slice(0, 200);
+        if (t?.origin && username) await chrome.storage.session.set({ [userKey(t.tabId)]: { origin: t.origin, username, expires: Date.now() + USER_TTL_MS } });
+        return { ok: true };
       }
       case "offer-save":
         return offerSave(await target(sender), String(msg.username || ""), String(msg.password || ""));
