@@ -1,0 +1,75 @@
+package app.lockwell.android
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.os.CancellationSignal
+import android.service.autofill.AutofillService
+import android.service.autofill.FillCallback
+import android.service.autofill.FillRequest
+import android.service.autofill.FillResponse
+import android.service.autofill.SaveCallback
+import android.service.autofill.SaveInfo
+import android.service.autofill.SaveRequest
+import android.view.autofill.AutofillId
+import android.widget.RemoteViews
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Lockwell as the phone's autofill service. It only looks at which fields are
+ * on screen; the vault is opened in [AutofillActivity] after the person taps
+ * "Fill with Lockwell" (and unlocks, if needed).
+ */
+class LockwellAutofillService : AutofillService() {
+  companion object {
+    private val requests = AtomicInteger(1)
+
+    fun presentation(packageName: String, text: String): RemoteViews =
+      RemoteViews(packageName, R.layout.autofill_item).apply { setTextViewText(R.id.autofill_text, text) }
+  }
+
+  override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
+    val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
+    val form = FormParser.parse(structure)
+    if (form.isEmpty || form.packageName == packageName) return callback.onSuccess(null)
+
+    val intent = Intent(this, AutofillActivity::class.java)
+      .putExtra(AutofillActivity.MODE, AutofillActivity.FILL)
+      .putExtra(AutofillActivity.PACKAGE, form.packageName)
+      .putExtra(AutofillActivity.DOMAIN, form.webDomain)
+      .putParcelableArrayListExtra(AutofillActivity.USERNAMES, ArrayList<AutofillId>(form.usernames))
+      .putParcelableArrayListExtra(AutofillActivity.PASSWORDS, ArrayList<AutofillId>(form.passwords))
+    val sender = PendingIntent.getActivity(
+      this, requests.getAndIncrement(), intent,
+      PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
+    ).intentSender
+
+    val response = FillResponse.Builder()
+      .setAuthentication(form.ids.toTypedArray(), sender, presentation(packageName, "Fill with Lockwell"))
+    if (form.passwords.isNotEmpty()) {
+      var type = SaveInfo.SAVE_DATA_TYPE_PASSWORD
+      if (form.usernames.isNotEmpty()) type = type or SaveInfo.SAVE_DATA_TYPE_USERNAME
+      val save = SaveInfo.Builder(type, form.passwords.toTypedArray())
+      if (form.usernames.isNotEmpty()) save.setOptionalIds(form.usernames.toTypedArray())
+      response.setSaveInfo(save.build())
+    }
+    callback.onSuccess(response.build())
+  }
+
+  override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+    val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onFailure(null)
+    val form = FormParser.parse(structure)
+    val password = form.typedPassword()
+    if (password.isEmpty() || form.packageName == packageName) return callback.onSuccess()
+    // Kept in this process only (not in the intent, which the system holds on to).
+    val token = AutofillActivity.holdForSaving(form.packageName, form.webDomain, form.typedUsername(), password)
+    val intent = Intent(this, AutofillActivity::class.java)
+      .putExtra(AutofillActivity.MODE, AutofillActivity.SAVE)
+      .putExtra(AutofillActivity.TOKEN, token)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val sender = PendingIntent.getActivity(
+      this, requests.getAndIncrement(), intent,
+      PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    ).intentSender
+    callback.onSuccess(sender)
+  }
+}

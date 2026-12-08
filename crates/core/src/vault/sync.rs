@@ -241,6 +241,21 @@ impl Vault {
         Ok(report)
     }
 
+    /// The merge base recorded in `bytes`, an earlier copy of this vault (for a
+    /// device that keeps the last synced file instead of remembering hashes, so
+    /// a three-way merge still works after the app was closed).
+    pub fn base_of(&self, bytes: &[u8]) -> Result<SyncBase, VaultError> {
+        let parsed = parse_file(bytes)?;
+        if parsed.header.vault_uuid != self.header.vault_uuid {
+            return Err(VaultError::Invalid("That file holds a different vault.".into()));
+        }
+        match Vault::open_parsed(parsed, self.vault_key_clone()) {
+            Ok(v) => Ok(v.sync_base()),
+            Err(VaultError::Tampered(what)) if what == "manifest" => Err(VaultError::KeyChanged),
+            Err(e) => Err(e),
+        }
+    }
+
     /// Whether a vault file belongs to this vault (no password needed).
     pub fn same_vault_as(&self, bytes: &[u8]) -> bool {
         parse_file(bytes).is_ok_and(|p| p.header.vault_uuid == self.header.vault_uuid)
@@ -367,6 +382,29 @@ mod tests {
         // The current copy itself is not a rollback.
         let r = b.sync_from_checked(&current, Some(&b.sync_base()), seen).unwrap();
         assert_eq!(r.rolled_back, None);
+    }
+
+    #[test]
+    fn a_base_rebuilt_from_the_last_synced_file_merges_three_ways() {
+        let (mut a, mut b, _) = pair();
+        // The phone (B) last synced this file, then the app was closed.
+        let synced = a.to_bytes().unwrap();
+        b.sync_from(&synced, None).unwrap();
+        // A deletes Bank; B changes nothing.
+        let bank = a.items.iter().find(|i| i.title == "Bank").unwrap().id.clone();
+        a.delete_item(&bank).unwrap();
+        let remote = a.to_bytes().unwrap();
+        // Without a base the deletion would be undone (union merge).
+        let mut union = Vault::open(&synced, PW).unwrap();
+        union.sync_from(&remote, None).unwrap();
+        assert_eq!(titles(&union), vec!["Bank", "Mail"]);
+        // With the base rebuilt from the synced file, it stays deleted.
+        let base = b.base_of(&synced).unwrap();
+        b.sync_from(&remote, Some(&base)).unwrap();
+        assert_eq!(titles(&b), vec!["Mail"]);
+        // A different vault is refused.
+        let other = Vault::create(PW, KdfParams::MIN, &["Personal"]).unwrap().to_bytes().unwrap();
+        assert!(b.base_of(&other).is_err());
     }
 
     #[test]
