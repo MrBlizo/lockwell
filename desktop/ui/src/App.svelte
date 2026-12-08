@@ -52,10 +52,11 @@
         if (!pairs.some((p) => p.id === e.payload.id)) pairs.push(e.payload);
       }),
       listen<UpdateInfo>("update-available", (e) => announce(e.payload)),
-      listen("vault-changed", () => {
+      listen<string>("vault-changed", (e) => {
         vaultTick++;
-        toast("Saved from your browser", "ok");
+        if (e.payload === "browser") toast("Saved from your browser", "ok");
       }),
+      listen<string>("vault-notice", (e) => toast(e.payload, "error", 15000)),
     ];
     return () => subs.forEach((s) => s.then((f) => f()));
   });

@@ -3,10 +3,11 @@
   import { updates, checkForUpdates, installUpdate } from "./updates.svelte";
   import { onMount } from "svelte";
   import { open, save } from "@tauri-apps/plugin-dialog";
-  import { api, errText, formatDate, relativeDays, type BridgeStatus, type CsvSource, type Settings, type Strength, type VaultMeta } from "./api";
+  import { api, errText, type InstalledBrowser, type ExtensionSetup, formatDate, relativeDays, type BridgeStatus, type CsvSource, type Settings, type Strength, type VaultMeta } from "./api";
   import { toast } from "./toast.svelte";
   import Icon from "./Icon.svelte";
   import StrengthMeter from "./StrengthMeter.svelte";
+  import EmergencyKit from "./EmergencyKit.svelte";
 
   let { settings, vaults, location, demo, onSettings, onChanged, onRefresh, onLocked }: {
     settings: Settings;
@@ -18,6 +19,8 @@
     onRefresh: () => Promise<void>;
     onLocked?: () => void;
   } = $props();
+
+  let showKit = $state(false);
 
   // ---- Windows Hello
   let hello = $state<{ available: boolean; enabled: boolean } | null>(null);
@@ -42,7 +45,28 @@
   // ---- browser extension
   let bridge = $state<BridgeStatus | null>(null);
   let bridgeBusy = $state(false);
-  onMount(async () => (bridge = await api.browsersStatus().catch(() => null)));
+  let installed = $state<InstalledBrowser[]>([]);
+  onMount(async () => {
+    bridge = await api.browsersStatus().catch(() => null);
+    installed = await api.browsersInstalled().catch(() => []);
+  });
+  // "Add to browser": the steps that are left for the person.
+  let adding = $state<null | { name: string; setup: ExtensionSetup; page: string }>(null);
+  const pages: Record<string, string> = { chrome: "chrome://extensions", edge: "edge://extensions", brave: "brave://extensions", opera: "opera://extensions", "opera-gx": "opera://extensions", vivaldi: "vivaldi://extensions" };
+  async function addTo(b: InstalledBrowser) {
+    try {
+      const setup = await api.extensionAdd(b.id);
+      bridge = await api.browsersStatus().catch(() => bridge);
+      adding = { name: b.name, setup, page: pages[b.id] ?? "" };
+    } catch (e) {
+      toast(errText(e), "error", 6000);
+    }
+  }
+  async function copyFolder() {
+    if (!adding) return;
+    await navigator.clipboard.writeText(adding.setup.folder).catch(() => {});
+    toast("Folder path copied", "ok");
+  }
   const registered = $derived(bridge?.browsers.some((b) => b.registered) ?? false);
   async function connectBrowsers() {
     bridgeBusy = true;
@@ -199,6 +223,75 @@
     }
   }
 
+  function summary(r: { imported: number; skipped: number; files: number; files_too_large: number }) {
+    let t = `Imported ${r.imported} item${r.imported === 1 ? "" : "s"}`;
+    if (r.files) t += ` and ${r.files} attached file${r.files === 1 ? "" : "s"}`;
+    if (r.skipped) t += ` (${r.skipped} empty or in the recycle bin skipped)`;
+    if (r.files_too_large) t += `. ${r.files_too_large} file${r.files_too_large === 1 ? " was" : "s were"} larger than 25 MB and left out`;
+    return t + ".";
+  }
+
+  // KeePass (.kdbx)
+  let kdbx = $state<null | { path: string; keyfile: string | null }>(null);
+  let kpw = $state("");
+  let kBusy = $state(false);
+  let kError = $state("");
+  const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
+  async function startKdbx() {
+    const path = await open({ multiple: false, directory: false, filters: [{ name: "KeePass database", extensions: ["kdbx"] }] });
+    if (!path || Array.isArray(path)) return;
+    kpw = kError = "";
+    kdbx = { path, keyfile: null };
+  }
+  async function chooseKeyfile() {
+    const path = await open({ multiple: false, directory: false, title: "Choose the KeePass key file" });
+    if (kdbx && typeof path === "string") kdbx.keyfile = path;
+  }
+  async function runKdbx(e: Event) {
+    e.preventDefault();
+    if (!kdbx || kBusy) return;
+    if (!kpw && !kdbx.keyfile) return (kError = "Enter the KeePass database's password, or choose its key file.");
+    kBusy = true;
+    kError = "";
+    try {
+      const r = await api.importKdbx(kdbx.path, kpw, kdbx.keyfile, importVault);
+      kdbx = null;
+      kpw = "";
+      await onChanged();
+      toast(summary(r), "ok", 7000);
+    } catch (err) {
+      kError = errText(err);
+    } finally {
+      kBusy = false;
+    }
+  }
+
+  // Credential Exchange Format (CXF)
+  async function importCxf() {
+    const path = await open({ multiple: false, directory: false, filters: [{ name: "Credential Exchange file", extensions: ["json", "cxf"] }] });
+    if (!path || Array.isArray(path)) return;
+    try {
+      const r = await api.importCxf(path, importVault);
+      await onChanged();
+      toast(`${summary(r)} Delete the file now — it isn't encrypted.`, "ok", 7000);
+    } catch (e) {
+      toast(errText(e), "error", 6000);
+    }
+  }
+  let cxfConfirm = $state(false);
+  async function exportCxf() {
+    cxfConfirm = false;
+    const day = new Date().toISOString().slice(0, 10);
+    const path = await save({ defaultPath: `lockwell-export-${day}.json`, filters: [{ name: "Credential Exchange file", extensions: ["json"] }] });
+    if (!path) return;
+    try {
+      const n = await api.exportCxf(path);
+      toast(`Exported ${n} items. Import the file into your other app, then delete it — it isn't encrypted.`, "ok", 8000);
+    } catch (e) {
+      toast(errText(e), "error", 6000);
+    }
+  }
+
   let backupDialog = $state<null | { mode: "export" | "import"; path?: string }>(null);
   let bpw = $state("");
   let bpw2 = $state("");
@@ -269,7 +362,14 @@
 
   <section class="card">
     <h2>Browser extension</h2>
-    <p class="muted">The Lockwell extension fills and saves logins in Chrome, Edge, Brave and Opera GX. It talks only to Lockwell on this computer, gets logins only for the site you're on, and nothing while Lockwell is locked.</p>
+    <p class="muted">The Lockwell extension fills and saves logins, passkeys, cards and addresses in Chrome, Edge, Brave, Opera and Vivaldi. It talks only to Lockwell on this computer, gets logins only for the site you're on, and nothing while Lockwell is locked.</p>
+    {#if installed.length}
+      <div class="add-browsers">
+        {#each installed as b (b.id)}
+          <button class="btn" onclick={() => addTo(b)} disabled={demo}><Icon name="browser" size={16} /> Add to {b.name}</button>
+        {/each}
+      </div>
+    {/if}
     <label class="row">
       <div><strong>Allow browser extensions</strong><div class="muted">Turn off to stop every browser from reaching Lockwell.</div></div>
       <span class="toggle"><input type="checkbox" checked={settings.browser_integration} onchange={(e) => update({ browser_integration: e.currentTarget.checked })} /><span></span></span>
@@ -367,6 +467,14 @@
   </section>
 
   <section class="card">
+    <h2>Emergency Kit</h2>
+    <p class="muted">A page to print or save as PDF, with where your vault is and how to open it on a new computer. There's no account and nobody can reset your master password, so keep it with your important papers.</p>
+    <div class="btns">
+      <button class="btn" onclick={() => (showKit = true)} disabled={demo}><Icon name="kit" size={16} /> Open Emergency Kit…</button>
+    </div>
+  </section>
+
+  <section class="card">
     <h2>Vaults</h2>
     {#each vaults as v (v.id)}
       <div class="row">
@@ -418,7 +526,7 @@
 
   <section class="card">
     <h2>Import</h2>
-    <p class="muted">Bring in logins from a CSV export of 1Password, Bitwarden, Chrome or Firefox.</p>
+    <p class="muted">Bring in your passwords from another app: a CSV export of 1Password, Bitwarden, Chrome or Firefox, a KeePass database, or a Credential Exchange (CXF) file.</p>
     <div class="import">
       <div><label class="label" for="src">Exported from</label>
         <select id="src" bind:value={source}>
@@ -434,6 +542,10 @@
       </div>
       <button class="btn" onclick={importCsv}><Icon name="upload" size={16} /> Choose CSV file…</button>
     </div>
+    <div class="btns">
+      <button class="btn" onclick={startKdbx}><Icon name="upload" size={16} /> KeePass database (.kdbx)…</button>
+      <button class="btn" onclick={importCxf}><Icon name="upload" size={16} /> Credential Exchange file…</button>
+    </div>
   </section>
 
   <section class="card">
@@ -442,6 +554,10 @@
     <div class="btns">
       <button class="btn" onclick={startExport}><Icon name="download" size={16} /> Export backup…</button>
       <button class="btn" onclick={startImport}><Icon name="upload" size={16} /> Restore from backup…</button>
+    </div>
+    <p class="muted small-gap">Moving to another password manager? Export in the standard Credential Exchange Format (CXF), which other apps can import.</p>
+    <div class="btns">
+      <button class="btn" onclick={() => (cxfConfirm = true)} disabled={demo}><Icon name="download" size={16} /> Export for another app…</button>
     </div>
   </section>
 
@@ -531,6 +647,57 @@
   </div>
 {/if}
 
+{#if adding}
+  <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (adding = null)}>
+    <div class="dialog glass add-dialog" role="dialog" aria-modal="true">
+        <h2>Add Lockwell to {adding.name}</h2>
+        <p class="muted">{adding.name} only accepts extensions from its store, or ones you add yourself. Lockwell opened its extensions page ({adding.page}) and the Lockwell extension folder. Two clicks:</p>
+        <ol class="steps">
+          <li>Turn on <b>Developer mode</b> (top right of the extensions page).</li>
+          <li>Click <b>Load unpacked</b> and choose this folder — or drag the folder onto the page:
+            <div class="folder"><span class="mono selectable">{adding.setup.folder}</span><button class="btn small" onclick={copyFolder}>Copy</button></div>
+          </li>
+          <li>Click the Lockwell button in the toolbar and choose <b>Connect to Lockwell</b>.</li>
+        </ol>
+        <p class="faint small">Loaded from this folder, the extension updates itself whenever Lockwell updates.</p>
+      <div class="end"><button class="btn primary" onclick={() => (adding = null)}>Done</button></div>
+    </div>
+  </div>
+{/if}
+
+{#if kdbx}
+  <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && !kBusy && (kdbx = null)}>
+    <form class="dialog glass" onsubmit={runKdbx}>
+      <h2>Import a KeePass database</h2>
+      <p class="muted"><span class="mono">{baseName(kdbx.path)}</span> → {vaults.find((v) => v.id === importVault)?.name ?? "vault"}. Enter what the database is locked with. Its groups become tags; entries in its recycle bin are left out.</p>
+      <!-- svelte-ignore a11y_autofocus -->
+      <div><label class="label" for="kp">KeePass master password</label><input id="kp" type="password" bind:value={kpw} autofocus autocomplete="off" /></div>
+      <div class="keyfile">
+        <button type="button" class="btn" onclick={chooseKeyfile}><Icon name="file" size={16} /> {kdbx.keyfile ? "Change key file…" : "Key file (if it has one)…"}</button>
+        {#if kdbx.keyfile}<span class="mono faint">{baseName(kdbx.keyfile)}</span>{/if}
+      </div>
+      {#if kError}<div class="error">{kError}</div>{/if}
+      <div class="end">
+        <button type="button" class="btn" onclick={() => (kdbx = null)} disabled={kBusy}>Cancel</button>
+        <button class="btn primary" disabled={kBusy}>{kBusy ? "Opening…" : "Import"}</button>
+      </div>
+    </form>
+  </div>
+{/if}
+
+{#if cxfConfirm}
+  <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (cxfConfirm = false)}>
+    <div class="dialog glass" role="dialog" aria-modal="true">
+      <h2>Export for another app?</h2>
+      <p class="muted">The file will contain every password, card and note in readable form, so anyone who gets it can read them. Import it into your other app straight away, then delete it. Attached files aren't included.</p>
+      <div class="end">
+        <button class="btn" onclick={() => (cxfConfirm = false)}>Cancel</button>
+        <button class="btn primary" onclick={exportCxf}>Choose where to save…</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if backupDialog}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && !bBusy && (backupDialog = null)}>
     <form class="dialog glass" onsubmit={runBackup}>
@@ -552,6 +719,10 @@
       </div>
     </form>
   </div>
+{/if}
+
+{#if showKit}
+  <EmergencyKit onClose={() => (showKit = false)} />
 {/if}
 
 <style>
@@ -724,5 +895,45 @@
   }
   .dialog p {
     margin: 0;
+  }
+  .keyfile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .small-gap {
+    margin-top: 14px;
+  }
+  .add-browsers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 10px;
+  }
+  .add-dialog {
+    max-width: 520px;
+  }
+  .steps {
+    margin: 4px 0 6px;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 6px 6px 6px 10px;
+    border-radius: 8px;
+    background: var(--surface-2, rgba(127, 127, 127, 0.08));
+    font-size: 12.5px;
+  }
+  .folder .mono {
+    flex: 1;
+    word-break: break-all;
   }
 </style>

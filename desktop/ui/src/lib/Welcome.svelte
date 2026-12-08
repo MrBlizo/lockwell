@@ -1,6 +1,7 @@
 <script lang="ts">
   // First run (create the master password) and the unlock screen.
   import { onMount } from "svelte";
+  import { open } from "@tauri-apps/plugin-dialog";
   import { api, errText, type Strength } from "./api";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
@@ -60,6 +61,19 @@
       input?.focus();
     } finally {
       busy = false;
+    }
+  }
+
+  // A new computer joining a vault that's already in OneDrive (or elsewhere).
+  async function useExisting() {
+    error = "";
+    const folder = await open({ directory: true, multiple: false, title: "Choose the folder that holds your Lockwell vault, for example OneDrive\\Lockwell" });
+    if (typeof folder !== "string") return;
+    try {
+      await api.joinVaultFolder(folder);
+      onDone();
+    } catch (err) {
+      error = errText(err);
     }
   }
 
@@ -145,9 +159,12 @@
       {/if}
     </form>
     {#if mode === "setup"}
+      <button type="button" class="link-btn" onclick={useExisting}>
+        <Icon name="folder" size={15} /> I already have a vault, in OneDrive or another folder
+      </button>
       <ul class="points">
       <li><span class="dot"><Icon name="lock" size={15} /></span> Encrypted on this computer with Argon2id and XChaCha20-Poly1305</li>
-      <li><span class="dot"><Icon name="shield" size={15} /></span> No account and no cloud: your vault never leaves this PC</li>
+      <li><span class="dot"><Icon name="shield" size={15} /></span> No account: your vault stays on this PC, or in your own OneDrive if you choose</li>
       <li><span class="dot"><Icon name="browser" size={15} /></span> Fills and saves logins in your browser with the Lockwell extension</li>
     </ul>
     {/if}
@@ -155,6 +172,25 @@
 </div>
 
 <style>
+  .link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    align-self: center;
+    margin-top: 4px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .link-btn:hover {
+    background: var(--accent-soft, rgba(37, 99, 235, 0.08));
+  }
   .welcome {
     height: 100%;
     display: flex;

@@ -147,6 +147,7 @@ mod tests {
             trashed: 0,
             history: Vec::new(),
             attachments: Vec::new(),
+            passkeys: Vec::new(),
         }
     }
 

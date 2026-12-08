@@ -104,6 +104,35 @@ pub struct Item {
     /// the vault (see [`crate::vault::Vault::seal_attachment`]).
     #[serde(default)]
     pub attachments: Vec<Attachment>,
+    /// Passkeys (WebAuthn credentials) for this login's site.
+    #[serde(default)]
+    pub passkeys: Vec<Passkey>,
+}
+
+/// A passkey Lockwell made (or imported) for a website.
+#[derive(Clone, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop, PartialEq, Eq)]
+pub struct Passkey {
+    /// The credential id the website knows it by (base64url, no padding).
+    pub credential_id: String,
+    /// The website it belongs to ("relying party"), such as `github.com`.
+    pub rp_id: String,
+    /// The website's own id for the account (base64url, no padding).
+    pub user_handle: String,
+    pub user_name: String,
+    #[serde(default)]
+    pub user_display_name: String,
+    /// The P-256 private key, PKCS#8 DER, base64url without padding.
+    pub private_key: String,
+    pub created: u64,
+    /// Signature counter. Lockwell's passkeys can be synced, so it stays 0.
+    #[serde(default)]
+    pub counter: u32,
+}
+
+impl std::fmt::Debug for Passkey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Passkey").field("rp_id", &self.rp_id).field("user_name", &self.user_name).field("private_key", &"<hidden>").finish()
+    }
 }
 
 /// A file attached to an item (its name and size; the contents are separate).

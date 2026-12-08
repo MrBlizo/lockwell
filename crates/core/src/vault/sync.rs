@@ -31,6 +31,9 @@ pub struct SyncReport {
     pub changed_here: bool,
     /// This device had changes the other copy lacks (write the merged vault).
     pub needs_write: bool,
+    /// The other copy was older than `floor` (see [`Vault::sync_from_checked`]):
+    /// its revision. It was merged as a conflict copy, so nothing newer was lost.
+    pub rolled_back: Option<u64>,
 }
 
 fn hash<T: serde::Serialize>(v: &T) -> [u8; 32] {
@@ -56,6 +59,21 @@ impl Vault {
     /// key (its master password was changed on another device), and with
     /// [`VaultError::Invalid`] when it is a different vault.
     pub fn sync_from(&mut self, bytes: &[u8], base: Option<&SyncBase>) -> Result<SyncReport, VaultError> {
+        self.sync_from_checked(bytes, base, 0)
+    }
+
+    /// Like [`Vault::sync_from`], but `floor` is the highest revision this device
+    /// has already seen of this vault. A copy with a lower revision is an older,
+    /// genuine copy put back in place (a rolled-back sync folder, or a restored
+    /// file). Its changes are not trusted: it is merged like a conflict copy (the
+    /// newer version of every item wins), the merged vault must be written, and
+    /// [`SyncReport::rolled_back`] says what happened.
+    pub fn sync_from_checked(
+        &mut self,
+        bytes: &[u8],
+        base: Option<&SyncBase>,
+        floor: u64,
+    ) -> Result<SyncReport, VaultError> {
         let parsed = parse_file(bytes)?;
         if parsed.header.vault_uuid != self.header.vault_uuid {
             return Err(VaultError::Invalid("That file holds a different vault.".into()));
@@ -68,6 +86,13 @@ impl Vault {
             Err(e) => return Err(e),
         };
         let mut report = SyncReport::default();
+        let base = if other.revision < floor {
+            report.rolled_back = Some(other.revision);
+            report.needs_write = true;
+            None
+        } else {
+            base
+        };
 
         // Key protection: keep whichever copy has the stronger key derivation.
         if other.header != self.header {
@@ -224,6 +249,18 @@ impl Vault {
     pub fn header(&self) -> &Header {
         &self.header
     }
+
+    /// How many times this vault has been saved (kept in the authenticated
+    /// manifest, so it can't be changed without the vault key).
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Carry on from revision `r` (after knowingly keeping an older copy), so the
+    /// next save is newer than anything this device has seen.
+    pub fn raise_revision_to(&mut self, r: u64) {
+        self.revision = self.revision.max(r);
+    }
 }
 
 enum Side {
@@ -247,7 +284,7 @@ fn self_order(mine: &HashMap<String, Item>, theirs: &HashMap<String, Item>, thei
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::vault::{template, ItemKind, KdfParams};
+    use crate::vault::{model::now, template, ItemKind, KdfParams};
 
     const PW: &[u8] = b"sync test password";
 
@@ -282,6 +319,54 @@ mod tests {
         let mut t: Vec<String> = v.items.iter().map(|i| i.title.clone()).collect();
         t.sort();
         t
+    }
+
+    fn password_of(v: &Vault, title: &str) -> String {
+        let item = v.items.iter().find(|i| i.title == title).unwrap();
+        item.fields.iter().find(|f| f.key == "password").unwrap().value.to_string()
+    }
+
+    fn set_password(v: &mut Vault, title: &str, pw: &str, t: u64) {
+        let item = v.items.iter_mut().find(|i| i.title == title).unwrap();
+        for f in item.fields.iter_mut() {
+            if f.key == "password" {
+                f.value = pw.into();
+            }
+        }
+        item.updated = t;
+    }
+
+    #[test]
+    fn an_older_copy_put_back_is_noticed_and_loses_nothing() {
+        let (mut a, mut b, _) = pair();
+        // A saves a few times; the last version also changes Mail's password.
+        let old = a.to_bytes().unwrap();
+        set_password(&mut a, "Mail", "new", now() + 100);
+        let current = a.to_bytes().unwrap();
+        // B reads the current file and remembers it.
+        b.sync_from(&current, None).unwrap();
+        let seen = b.revision();
+        let base = b.sync_base();
+        assert_eq!(password_of(&b, "Mail"), "new");
+
+        // Someone puts the older, genuine file back in the folder. A plain
+        // three-way merge would take its "change" back to the old password.
+        let mut naive = Vault::open(&current, PW).unwrap();
+        let naive_base = naive.sync_base();
+        naive.sync_from(&old, Some(&naive_base)).unwrap();
+        assert_eq!(password_of(&naive, "Mail"), "one");
+
+        // With the revision floor, the copy is recognised and merged safely.
+        let r = b.sync_from_checked(&old, Some(&base), seen).unwrap();
+        assert!(r.rolled_back.is_some_and(|rev| rev < seen));
+        assert!(r.needs_write);
+        assert_eq!(password_of(&b, "Mail"), "new");
+        assert_eq!(titles(&b), vec!["Bank", "Mail"]);
+        assert!(b.revision() >= seen);
+
+        // The current copy itself is not a rollback.
+        let r = b.sync_from_checked(&current, Some(&b.sync_base()), seen).unwrap();
+        assert_eq!(r.rolled_back, None);
     }
 
     #[test]

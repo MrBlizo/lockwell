@@ -7,11 +7,13 @@ pub mod bridge;
 pub mod browsers;
 pub mod attachments;
 pub mod commands;
+pub mod extension;
 pub mod guard;
 pub mod hello;
 pub mod icons;
 pub mod net;
 pub mod quick;
+pub mod rollback;
 pub mod platform;
 pub mod store;
 pub mod updates;
@@ -90,7 +92,7 @@ fn serve(app: AppHandle, mut conn: lockwell_winpipe::Connection) {
                         }
                     }
                     crate::bridge::Notice::VaultChanged => {
-                        let _ = app.emit("vault-changed", ());
+                        let _ = app.emit("vault-changed", "browser");
                     }
                     crate::bridge::Notice::CopySecret(text) => {
                         let _ = app.state::<AppState>().copy(&app, &text);
@@ -159,6 +161,7 @@ pub fn run() {
             commands::move_item,
             commands::duplicate_item,
             commands::reveal_history,
+            commands::passkey_delete,
             commands::copy_history,
             commands::open_url,
             commands::generate_password,
@@ -168,17 +171,24 @@ pub fn run() {
             commands::breach_check,
             commands::import_csv,
             commands::export_backup,
+            commands::import_kdbx,
+            commands::import_cxf,
+            commands::export_cxf,
             commands::import_backup,
             commands::get_settings,
             commands::set_settings,
             commands::kdf_info,
             commands::browsers_status,
             commands::browsers_register,
+            commands::browsers_installed,
+            commands::extension_add,
             commands::browsers_unregister,
             commands::browser_revoke,
             commands::pair_decide,
             commands::pending_pairs,
             commands::vault_location,
+            commands::join_vault_folder,
+            commands::emergency_kit,
             commands::move_vault,
             commands::reset_vault_location,
             commands::site_icons_cached,
@@ -194,6 +204,10 @@ pub fn run() {
             updates::update_install,
         ])
         .setup(move |app| {
+            // Keep Lockwell's copy of the browser extension current (it may have just updated).
+            if !demo {
+                std::thread::spawn(extension::refresh);
+            }
             let hide_from_capture = !demo && app.state::<AppState>().settings().hide_from_capture;
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Lockwell")
@@ -264,13 +278,19 @@ pub fn run() {
                 if handle.state::<AppState>().settings().quick_access {
                     let _ = quick::set_enabled(&handle, true);
                 }
-                // Look for a new version on GitHub, a few seconds after start.
-                if updates::enabled() && handle.state::<AppState>().settings().auto_update {
+                // Look for a new version on GitHub a few seconds after start, then
+                // once a day while Lockwell stays open (it often lives in the tray).
+                if updates::enabled() {
                     let h5 = handle.clone();
                     tauri::async_runtime::spawn(async move {
                         tokio_sleep(Duration::from_secs(6)).await;
-                        if let Ok(Some(info)) = updates::check(&h5).await {
-                            let _ = tauri::Emitter::emit(&h5, "update-available", info);
+                        loop {
+                            if h5.state::<AppState>().settings().auto_update {
+                                if let Ok(Some(info)) = updates::check(&h5).await {
+                                    let _ = tauri::Emitter::emit(&h5, "update-available", info);
+                                }
+                            }
+                            tokio_sleep(Duration::from_secs(24 * 60 * 60)).await;
                         }
                     });
                 }
@@ -336,9 +356,13 @@ fn start_sync(app: AppHandle) {
             let st = app.state::<AppState>();
             match st.sync_now() {
                 commands::SyncOutcome::Changed => {
-                    let _ = tauri::Emitter::emit(&app, "vault-changed", ());
+                    let _ = tauri::Emitter::emit(&app, "vault-changed", "sync");
                 }
                 commands::SyncOutcome::KeyChanged => commands::lock_and_notify(&app, "changed-elsewhere"),
+                commands::SyncOutcome::RolledBack => {
+                    let _ = tauri::Emitter::emit(&app, "vault-changed", "sync");
+                    let _ = tauri::Emitter::emit(&app, "vault-notice", commands::ROLLED_BACK);
+                }
                 commands::SyncOutcome::Nothing => {}
             }
         })

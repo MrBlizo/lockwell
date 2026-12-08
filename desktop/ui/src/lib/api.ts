@@ -90,6 +90,7 @@ export interface ItemView {
   history: { index: number; replaced: number }[];
   icon_host: string | null;
   attachments: AttachmentView[];
+  passkeys: PasskeyView[];
 }
 
 export interface AttachmentView {
@@ -182,6 +183,16 @@ export interface BreachReport {
   breached: HealthEntry[];
 }
 
+export interface InstalledBrowser {
+  id: string;
+  name: string;
+  exe: string;
+}
+
+export interface ExtensionSetup {
+  folder: string;
+}
+
 export interface BridgeStatus {
   supported: boolean;
   host_found: boolean;
@@ -198,12 +209,36 @@ export interface PairRequest {
 
 export type CsvSource = "auto" | "one_password" | "bitwarden" | "chrome" | "firefox";
 
+export interface PasskeyView {
+  credential_id: string;
+  rp_id: string;
+  user_name: string;
+  created: number;
+}
+
+export interface ImportSummary {
+  imported: number;
+  skipped: number;
+  files: number;
+  files_too_large: number;
+}
+
+export interface EmergencyKitInfo {
+  vault_id: string;
+  folder: string;
+  custom_folder: boolean;
+  created: number;
+  computer: string;
+}
+
 export const api = {
   status: () => invoke<Status>("status"),
   strength: (password: string) => invoke<Strength>("password_strength", { password }),
   createAccount: (password: string) => invoke<void>("create_account", { password }),
   unlock: (password: string) => invoke<void>("unlock", { password }),
   unlockWithHello: () => invoke<void>("unlock_with_hello"),
+  joinVaultFolder: (folder: string) => invoke<void>("join_vault_folder", { folder }),
+  emergencyKit: () => invoke<EmergencyKitInfo>("emergency_kit"),
   lock: () => invoke<void>("lock"),
   changeMasterPassword: (current: string, next: string) =>
     invoke<{ quick_unlock_reset: boolean }>("change_master_password", { current, new: next }),
@@ -257,6 +292,11 @@ export const api = {
   importCsv: (path: string, source: CsvSource, vaultId: string) =>
     invoke<{ imported: number; skipped: number; detected: CsvSource }>("import_csv", { path, source, vaultId }),
   exportBackup: (path: string, password: string) => invoke<number>("export_backup", { path, password }),
+  importKdbx: (path: string, password: string, keyfile: string | null, vaultId: string) =>
+    invoke<ImportSummary>("import_kdbx", { path, password, keyfile, vaultId }),
+  importCxf: (path: string, vaultId: string) => invoke<ImportSummary>("import_cxf", { path, vaultId }),
+  exportCxf: (path: string) => invoke<number>("export_cxf", { path }),
+  passkeyDelete: (itemId: string, credentialId: string) => invoke<void>("passkey_delete", { itemId, credentialId }),
   importBackup: (path: string, password: string) => invoke<number>("import_backup", { path, password }),
 
   getSettings: () => invoke<Settings>("get_settings"),
@@ -266,6 +306,8 @@ export const api = {
   browsersStatus: () => invoke<BridgeStatus>("browsers_status"),
   browsersRegister: () => invoke<BridgeStatus>("browsers_register"),
   browsersUnregister: () => invoke<BridgeStatus>("browsers_unregister"),
+  browsersInstalled: () => invoke<InstalledBrowser[]>("browsers_installed"),
+  extensionAdd: (browser: string) => invoke<ExtensionSetup>("extension_add", { browser }),
   browserRevoke: (keyHash: string) => invoke<Settings>("browser_revoke", { keyHash }),
   pairDecide: (id: string, approve: boolean) => invoke<void>("pair_decide", { id, approve }),
   pendingPairs: () => invoke<PairRequest[]>("pending_pairs"),

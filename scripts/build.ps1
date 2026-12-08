@@ -24,7 +24,7 @@ Push-Location desktop
 Pop-Location
 
 Write-Host "Packing the browser extension"
-Compress-Archive -Path extension\* -DestinationPath target\lockwell-extension.zip -Force
+node scripts\pack-extension.mjs target
 
 Write-Host ""
 Write-Host "Installer:  $(Get-ChildItem target\release\bundle\msi\*.msi | Select-Object -First 1)"

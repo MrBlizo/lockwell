@@ -7,6 +7,7 @@ use crate::bridge::{self, PendingPair};
 use crate::browsers;
 use crate::hello;
 use crate::platform;
+use crate::rollback;
 use crate::store::{self, QuickUnlock, Settings};
 use lockwell_core::breach;
 use lockwell_core::generator::{self, PassphraseOptions, PasswordOptions};
@@ -57,7 +58,13 @@ pub enum SyncOutcome {
     Changed,
     /// The master password was changed on another computer: lock.
     KeyChanged,
+    /// An older copy of the vault was put back in the folder. It was merged
+    /// safely and the vault saved again; tell the person.
+    RolledBack,
 }
+
+/// What to tell the person when an older copy of the vault turns up.
+pub const ROLLED_BACK: &str = "An older copy of your vault replaced the current one in the vault folder (a sync service or someone with access to the folder put it back). Lockwell kept the newer data and saved it again.";
 
 impl AppState {
     pub fn new(dir: PathBuf, demo: bool) -> AppState {
@@ -114,16 +121,20 @@ impl AppState {
         let Some(v) = guard.as_mut() else { return SyncOutcome::Nothing };
         let mut changed = false;
         let mut write = false;
+        let mut rolled_back = false;
         if self.disk_changed(&path) {
             let Ok(bytes) = std::fs::read(&path) else { return SyncOutcome::Nothing };
             let base = self.sync_base.lock().unwrap_or_else(|p| p.into_inner()).clone();
-            match v.sync_from(&bytes, base.as_ref()) {
+            let floor = rollback::floor(&self.dir, &v.header().vault_uuid);
+            match v.sync_from_checked(&bytes, base.as_ref(), floor) {
                 Ok(r) => {
                     changed |= r.changed_here;
                     write |= r.needs_write;
+                    rolled_back = r.rolled_back.is_some();
                     *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&path);
                     if !r.needs_write {
                         *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = Some(v.sync_base());
+                        self.accepted(v, &bytes);
                     }
                 }
                 Err(VaultError::KeyChanged) => return SyncOutcome::KeyChanged,
@@ -132,6 +143,7 @@ impl AppState {
             }
         }
         // Conflict copies, such as "vault-LAPTOP.lockwell" from OneDrive.
+        let mut conflict_copies = false;
         let stem = store::VAULT_FILE.trim_end_matches(".lockwell");
         if let Ok(entries) = std::fs::read_dir(self.vault_dir()) {
             for e in entries.flatten() {
@@ -149,6 +161,7 @@ impl AppState {
                 if let Ok(r) = v.sync_from(&bytes, None) {
                     changed |= r.changed_here;
                     write = true;
+                    conflict_copies = true;
                     let _ = std::fs::rename(e.path(), e.path().with_file_name(format!("{name}.merged")));
                 }
             }
@@ -156,7 +169,11 @@ impl AppState {
         if write {
             let _ = self.persist(v);
         }
-        if changed {
+        // A sync service that kept the other computer's copy and renamed ours
+        // looks like a rollback too; with a conflict copy next to it, it isn't one.
+        if rolled_back && !conflict_copies {
+            SyncOutcome::RolledBack
+        } else if changed {
             SyncOutcome::Changed
         } else {
             SyncOutcome::Nothing
@@ -192,6 +209,7 @@ impl AppState {
         let path = self.vault_file();
         let bytes = v.to_bytes().map_err(err)?;
         store::save_vault(&path, &self.dir, &bytes).map_err(|e| format!("Couldn't save the vault: {e}"))?;
+        self.accepted(v, &bytes);
         *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&path);
         *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = Some(v.sync_base());
         crate::attachments::collect_garbage(&self.vault_dir(), &v.attachment_ids());
@@ -205,7 +223,8 @@ impl AppState {
         if self.disk_changed(&path) {
             let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read the vault file: {e}"))?;
             let base = self.sync_base.lock().unwrap_or_else(|p| p.into_inner()).clone();
-            match v.sync_from(&bytes, base.as_ref()) {
+            let floor = rollback::floor(&self.dir, &v.header().vault_uuid);
+            match v.sync_from_checked(&bytes, base.as_ref(), floor) {
                 Ok(_) => {}
                 Err(VaultError::KeyChanged) => return Err(VaultError::KeyChanged.to_string()),
                 Err(VaultError::Invalid(_)) => {
@@ -216,6 +235,43 @@ impl AppState {
             *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&path);
         }
         Ok(())
+    }
+
+    /// `bytes` (the file on disk) are now this computer's newest copy of `v`.
+    fn accepted(&self, v: &Vault, bytes: &[u8]) {
+        if self.demo {
+            return;
+        }
+        rollback::saw(&self.dir, &v.header().vault_uuid, v.revision());
+        rollback::keep_copy(&self.dir, &self.vault_dir(), bytes);
+    }
+
+    /// Check a vault just unlocked from `bytes` against the newest revision this
+    /// computer has seen. An older copy is repaired from the copy Lockwell keeps
+    /// in its own folder when it can. Returns what to tell the person, and
+    /// whether `v` changed and must be saved.
+    pub fn check_rollback(&self, v: &mut Vault, bytes: &[u8]) -> (Option<String>, bool) {
+        if self.demo {
+            return (None, false);
+        }
+        let floor = rollback::floor(&self.dir, &v.header().vault_uuid);
+        if v.revision() >= floor {
+            self.accepted(v, bytes);
+            return (None, false);
+        }
+        let repaired = rollback::kept_copy(&self.dir)
+            .filter(|copy| v.same_vault_as(copy))
+            .is_some_and(|copy| v.sync_from(&copy, None).is_ok());
+        if repaired {
+            return (Some(ROLLED_BACK.to_string()), true);
+        }
+        let msg = format!(
+            "This vault file is older than one this computer has already opened (version {} instead of {floor}). Changes made since then may be missing. If your vault is in OneDrive, its version history can bring back the newer file.",
+            v.revision()
+        );
+        // Carry on with it, numbered after the newest copy, so this is said once.
+        v.raise_revision_to(floor);
+        (Some(msg), true)
     }
 
     /// Run `f` on the unlocked vault, then save if it returns `save = true`.
@@ -333,6 +389,16 @@ pub struct ItemView {
     history: Vec<HistoryView>,
     icon_host: Option<String>,
     attachments: Vec<crate::attachments::AttachmentView>,
+    passkeys: Vec<PasskeyView>,
+}
+
+/// A passkey on an item, without its key.
+#[derive(Serialize)]
+pub struct PasskeyView {
+    credential_id: String,
+    rp_id: String,
+    user_name: String,
+    created: u64,
 }
 
 /// An earlier value, without the value itself.
@@ -370,6 +436,11 @@ fn item_view(i: &Item) -> ItemView {
         history: i.history.iter().enumerate().map(|(index, h)| HistoryView { index, replaced: h.replaced }).collect(),
         icon_host: i.urls().iter().find_map(|u| siteicon::icon_host(u)),
         attachments: i.attachments.iter().map(crate::attachments::view).collect(),
+        passkeys: i
+            .passkeys
+            .iter()
+            .map(|p| PasskeyView { credential_id: p.credential_id.clone(), rp_id: p.rp_id.clone(), user_name: p.user_name.clone(), created: p.created })
+            .collect(),
     }
 }
 
@@ -430,11 +501,11 @@ pub async fn create_account(state: State<'_, AppState>, password: String) -> Res
 }
 
 #[tauri::command]
-pub async fn unlock(state: State<'_, AppState>, password: String) -> Res<()> {
+pub async fn unlock(app: AppHandle, state: State<'_, AppState>, password: String) -> Res<()> {
     let password = Zeroizing::new(password);
     crate::guard::check(&state.dir)?;
     let bytes = Zeroizing::new(std::fs::read(state.vault_file()).map_err(|e| VaultError::Io(e.to_string()).to_string())?);
-    let v = match Vault::open(&bytes, password.as_bytes()) {
+    let mut v = match Vault::open(&bytes, password.as_bytes()) {
         Ok(v) => v,
         Err(VaultError::WrongPasswordOrTamperedHeader) => {
             let wait = crate::guard::failed(&state.dir);
@@ -448,7 +519,9 @@ pub async fn unlock(state: State<'_, AppState>, password: String) -> Res<()> {
     };
     crate::guard::succeeded(&state.dir);
     let weaker = v.kdf_params() != v.kdf_params().max_with(KdfParams::default());
+    let (notice, save) = state.check_rollback(&mut v, &bytes);
     state.set_unlocked(v);
+    after_rollback_check(&app, &state, notice, save);
     // Vaults made before 1.3 used lighter key derivation: re-protect the vault
     // key with today's settings now that we have the password. Same password,
     // same vault key; if this fails the vault simply stays as it was.
@@ -456,6 +529,16 @@ pub async fn unlock(state: State<'_, AppState>, password: String) -> Res<()> {
         let _ = state.with_vault(true, |v| v.strengthen_kdf(password.as_bytes(), KdfParams::default()).map(|_| ()).map_err(err));
     }
     Ok(())
+}
+
+/// Save a vault repaired after unlocking, and tell the person what happened.
+fn after_rollback_check(app: &AppHandle, state: &AppState, notice: Option<String>, save: bool) {
+    if save {
+        let _ = state.with_vault(true, |_| Ok(()));
+    }
+    if let Some(n) = notice {
+        let _ = app.emit("vault-notice", n);
+    }
 }
 
 #[tauri::command]
@@ -548,7 +631,7 @@ pub async fn hello_disable(state: State<'_, AppState>) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn unlock_with_hello(state: State<'_, AppState>) -> Res<()> {
+pub async fn unlock_with_hello(app: AppHandle, state: State<'_, AppState>) -> Res<()> {
     let q = QuickUnlock::load(&state.dir).ok_or("Windows Hello isn't set up for Lockwell.")?;
     use base64::Engine;
     let challenge = base64::engine::general_purpose::STANDARD.decode(&q.challenge).map_err(|_| "The Windows Hello setting is damaged.")?;
@@ -557,8 +640,10 @@ pub async fn unlock_with_hello(state: State<'_, AppState>) -> Res<()> {
     let kek = hello::key_from_signature(&sig);
     let bytes = Zeroizing::new(std::fs::read(state.vault_file()).map_err(|e| VaultError::Io(e.to_string()).to_string())?);
     match Vault::open_with_unlock_key(&bytes, &kek, &q.wrapped) {
-        Ok(v) => {
+        Ok(mut v) => {
+            let (notice, save) = state.check_rollback(&mut v, &bytes);
             state.set_unlocked(v);
+            after_rollback_check(&app, &state, notice, save);
             Ok(())
         }
         Err(VaultError::Invalid(m)) => {
@@ -824,6 +909,9 @@ pub fn apply_item_input(v: &mut Vault, input: &mut ItemInput, t: u64) -> Res<Str
             item.updated = t;
             item.trashed = old.trashed;
             item.history = old.history.clone();
+            // Kept as they are: the editor doesn't change files or passkeys.
+            item.attachments = old.attachments.clone();
+            item.passkeys = old.passkeys.clone();
             if old_secret != new_secret {
                 item.password_changed = t;
                 if let Some(s) = old_secret {
@@ -886,6 +974,22 @@ pub async fn move_item(state: State<'_, AppState>, id: String, vault_id: String)
 #[tauri::command]
 pub async fn duplicate_item(state: State<'_, AppState>, id: String, vault_id: String) -> Res<String> {
     state.with_vault(true, |v| v.duplicate_item(&id, &vault_id, now()).map_err(err))
+}
+
+/// Remove a passkey from an item. The website keeps its copy of the public
+/// key; the person should remove the passkey in the website's settings too.
+#[tauri::command]
+pub async fn passkey_delete(state: State<'_, AppState>, item_id: String, credential_id: String) -> Res<()> {
+    state.with_vault(true, |v| {
+        let item = v.item_mut(&item_id).map_err(err)?;
+        let before = item.passkeys.len();
+        item.passkeys.retain(|p| p.credential_id != credential_id);
+        if item.passkeys.len() == before {
+            return Err("That passkey was not found.".into());
+        }
+        item.updated = now();
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -1024,6 +1128,97 @@ pub async fn import_csv(state: State<'_, AppState>, path: String, source: CsvSou
     })
 }
 
+#[derive(Serialize)]
+pub struct KdbxResult {
+    imported: usize,
+    skipped: usize,
+    files: usize,
+    files_too_large: usize,
+}
+
+/// Import a KeePass database (.kdbx). `password` and/or `keyfile` (a path)
+/// are what the KeePass database was protected with.
+#[tauri::command]
+pub async fn import_kdbx(
+    state: State<'_, AppState>,
+    path: String,
+    password: String,
+    keyfile: Option<String>,
+    vault_id: String,
+) -> Res<KdbxResult> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    let password = Zeroizing::new(password);
+    let data = Zeroizing::new(std::fs::read(Path::new(&path)).map_err(|e| format!("Couldn't read that file: {e}"))?);
+    let key = match keyfile.as_deref().filter(|k| !k.is_empty()) {
+        Some(k) => Some(Zeroizing::new(std::fs::read(k).map_err(|e| format!("Couldn't read the key file: {e}"))?)),
+        None => None,
+    };
+    // Opening runs the database's key derivation, which can take a few seconds.
+    let db = tauri::async_runtime::spawn_blocking(move || {
+        lockwell_core::kdbx::open(&data, Some(password.as_str()), key.as_deref().map(|k| &k[..]))
+    })
+    .await
+    .map_err(err)??;
+    let vault_dir = state.vault_dir();
+    state.with_vault(true, |v| {
+        if !v.vaults.iter().any(|m| m.id == vault_id) {
+            return Err("Choose a vault to import into.".into());
+        }
+        let r = lockwell_core::kdbx::import(&db, &vault_id);
+        let ids: Vec<String> = r.items.into_iter().map(|i| v.add_item(i)).collect();
+        let mut files = 0;
+        for a in &r.attachments {
+            let item_id = &ids[a.item];
+            let id = new_id();
+            let Ok(target) = crate::attachments::file(&vault_dir, &id) else { continue };
+            let Ok(sealed) = v.seal_attachment(item_id, &id, &a.data) else { continue };
+            if store::write_atomic(&target, &sealed).is_err() {
+                continue;
+            }
+            if let Ok(item) = v.item_mut(item_id) {
+                let name: String = a.name.chars().take(200).collect();
+                item.attachments.push(lockwell_core::vault::Attachment { id, name, size: a.data.len() as u64, added: now() });
+                files += 1;
+            }
+        }
+        Ok(KdbxResult { imported: ids.len(), skipped: r.skipped, files, files_too_large: r.too_large })
+    })
+}
+
+/// Import a Credential Exchange Format (CXF) file from another password manager.
+#[tauri::command]
+pub async fn import_cxf(state: State<'_, AppState>, path: String, vault_id: String) -> Res<KdbxResult> {
+    let data = Zeroizing::new(std::fs::read(Path::new(&path)).map_err(|e| format!("Couldn't read that file: {e}"))?);
+    state.with_vault(true, |v| {
+        if !v.vaults.iter().any(|m| m.id == vault_id) {
+            return Err("Choose a vault to import into.".into());
+        }
+        let r = lockwell_core::cxf::import(&data, &vault_id)?;
+        let imported = r.items.len();
+        for i in r.items {
+            v.add_item(i);
+        }
+        Ok(KdbxResult { imported, skipped: r.skipped, files: 0, files_too_large: 0 })
+    })
+}
+
+/// Export every item (not attachments) as a CXF file for another password
+/// manager. The file is not encrypted.
+#[tauri::command]
+pub async fn export_cxf(state: State<'_, AppState>, path: String) -> Res<usize> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    let (json, n) = state.with_vault_ro(|v| {
+        let doc = lockwell_core::cxf::export(v);
+        (Zeroizing::new(serde_json::to_vec_pretty(&doc).unwrap_or_default()), v.active_items().count())
+    })?;
+    store::write_atomic(Path::new(&path), &json).map_err(|e| format!("Couldn't write the file: {e}"))?;
+    Ok(n)
+}
+
 #[tauri::command]
 pub async fn export_backup(state: State<'_, AppState>, path: String, password: String) -> Res<usize> {
     let password = Zeroizing::new(password);
@@ -1103,6 +1298,22 @@ pub async fn browsers_register(state: State<'_, AppState>) -> Res<browsers::Brid
     Ok(browsers::status(e))
 }
 
+/// Browsers installed on this computer, for "Add to browser".
+#[tauri::command]
+pub async fn browsers_installed() -> Res<Vec<crate::extension::Browser>> {
+    Ok(crate::extension::installed())
+}
+
+/// Set the extension up for one browser (and let browsers find Lockwell).
+#[tauri::command]
+pub async fn extension_add(state: State<'_, AppState>, browser: String) -> Res<crate::extension::Setup> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    browsers::register()?;
+    crate::extension::add_to(&browser)
+}
+
 #[tauri::command]
 pub async fn browsers_unregister(state: State<'_, AppState>) -> Res<browsers::BridgeStatus> {
     browsers::unregister();
@@ -1176,6 +1387,31 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn editing_keeps_files_and_passkeys_and_duplicates_leave_them_out() {
+        let mut v = vault();
+        let id = v.items[0].id.clone();
+        {
+            let item = v.item_mut(&id).unwrap();
+            item.attachments.push(lockwell_core::vault::Attachment { id: "f1".into(), name: "scan.pdf".into(), size: 3, added: 1 });
+            let mut pk = lockwell_core::vault::Passkey::default();
+            pk.credential_id = "AAEC".into();
+            pk.rp_id = "example.com".into();
+            item.passkeys.push(pk);
+        }
+        let mut inp = input_from(&v, &id, Some("new secret"));
+        inp.title = "Renamed".into();
+        apply_item_input(&mut v, &mut inp, 300).unwrap();
+        let i = v.item(&id).unwrap();
+        assert_eq!(i.title, "Renamed");
+        assert_eq!(i.attachments.len(), 1, "editing must not drop attached files");
+        assert_eq!(i.passkeys.len(), 1, "editing must not drop passkeys");
+        let vid = v.vaults[0].id.clone();
+        let copy = v.duplicate_item(&id, &vid, 400).unwrap();
+        let c = v.item(&copy).unwrap();
+        assert!(c.attachments.is_empty() && c.passkeys.is_empty());
     }
 
     #[test]
@@ -1307,6 +1543,56 @@ pub async fn vault_location(state: State<'_, AppState>) -> Res<VaultLocation> {
     })
 }
 
+/// On a new computer: use the vault that is already in `folder` (for example
+/// one in OneDrive that was moved there on another computer), instead of
+/// creating one. Lockwell then asks for that vault's master password.
+#[tauri::command]
+pub async fn join_vault_folder(state: State<'_, AppState>, folder: String) -> Res<()> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    if state.vault_file().exists() {
+        return Err("This computer already has a vault. Use Settings → Vault location & sync instead.".into());
+    }
+    let dir = PathBuf::from(folder.trim());
+    if !dir.is_absolute() || !dir.is_dir() {
+        return Err("Choose an existing folder.".into());
+    }
+    let file = store::vault_path(&dir);
+    let bytes = std::fs::read(&file).map_err(|_| {
+        format!("There's no Lockwell vault ({}) in that folder. Choose the folder that holds it, for example OneDrive\\Lockwell.", store::VAULT_FILE)
+    })?;
+    lockwell_core::vault::parse_file(&bytes)
+        .map_err(|e| format!("The file {} in that folder isn't a vault Lockwell can read ({e}).", store::VAULT_FILE))?;
+    let mut s = state.settings();
+    s.vault_folder = if same_dir(&dir, &state.dir) { String::new() } else { dir.display().to_string() };
+    state.replace_settings(s, true);
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct EmergencyKit {
+    vault_id: String,
+    folder: String,
+    custom_folder: bool,
+    created: u64,
+    computer: String,
+}
+
+/// What goes on the printable Emergency Kit. Nothing secret: the person writes
+/// the master password on the paper by hand, if they want to.
+#[tauri::command]
+pub async fn emergency_kit(state: State<'_, AppState>) -> Res<EmergencyKit> {
+    let (vault_id, created) = state.with_vault_ro(|v| (v.header().vault_uuid.clone(), v.header().created))?;
+    Ok(EmergencyKit {
+        vault_id,
+        folder: state.vault_dir().display().to_string(),
+        custom_folder: !state.settings().vault_folder.trim().is_empty(),
+        created,
+        computer: std::env::var("COMPUTERNAME").unwrap_or_default(),
+    })
+}
+
 #[derive(Serialize)]
 pub struct MoveResult {
     /// Lockwell switched to a different vault that was already in the folder
@@ -1406,7 +1692,7 @@ pub async fn move_vault(app: AppHandle, state: State<'_, AppState>, folder: Opti
     match relocate_vault(&state, folder.as_deref(), use_existing)? {
         Moved::Same | Moved::Moved => Ok(MoveResult { switched: false }),
         Moved::Merged => {
-            let _ = app.emit("vault-changed", ());
+            let _ = app.emit("vault-changed", "sync");
             Ok(MoveResult { switched: false })
         }
         Moved::Other { switched: false } => Err("EXISTS".into()),
@@ -1423,7 +1709,7 @@ pub async fn move_vault(app: AppHandle, state: State<'_, AppState>, folder: Opti
     }
 }
 
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub fn same_dir(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(x), Ok(y)) => x == y,
         _ => a == b,
@@ -1539,6 +1825,64 @@ mod sync_tests {
         });
         assert!(saved.is_err(), "PC 1 can't overwrite the vault with the old key");
         for d in [&shared, &pc1.dir, &pc2.dir] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    /// Someone puts an older copy of the vault back in the shared folder: the
+    /// computer that has seen the newer one notices, keeps the newer data and
+    /// saves it again, whether it is unlocked at the time or unlocks later.
+    #[test]
+    fn an_older_copy_in_the_folder_is_noticed() {
+        let shared = temp_dir("shared-rb");
+        let pc = AppState::new(temp_dir("pc-rb"), false);
+        let mut s = pc.settings();
+        s.vault_folder = shared.display().to_string();
+        pc.replace_settings(s, false);
+        let mut v = Vault::create(PW, KdfParams::MIN, &["Personal"]).unwrap();
+        add(&mut v, "Mail");
+        pc.persist(&mut v).unwrap();
+        pc.set_unlocked(v);
+        let old = std::fs::read(pc.vault_file()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        pc.with_vault(true, |v| {
+            add(v, "Bank");
+            Ok(())
+        })
+        .unwrap();
+
+        // While unlocked.
+        std::fs::write(pc.vault_file(), &old).unwrap();
+        assert_eq!(pc.sync_now(), SyncOutcome::RolledBack);
+        assert_eq!(titles(&pc), ["Bank", "Mail"]);
+        let on_disk = Vault::open(&std::fs::read(pc.vault_file()).unwrap(), PW).unwrap();
+        assert_eq!(on_disk.items.len(), 2, "the newer data was written back");
+        assert_eq!(pc.sync_now(), SyncOutcome::Nothing);
+
+        // While locked: repaired at unlock from the copy kept on this computer.
+        pc.lock_now();
+        std::fs::write(pc.vault_file(), &old).unwrap();
+        let bytes = std::fs::read(pc.vault_file()).unwrap();
+        let mut v = Vault::open(&bytes, PW).unwrap();
+        assert_eq!(v.items.len(), 1);
+        let (notice, save) = pc.check_rollback(&mut v, &bytes);
+        assert_eq!(notice.as_deref(), Some(ROLLED_BACK));
+        assert!(save);
+        assert_eq!(v.items.len(), 2);
+
+        // Without that copy, the person is warned once and can carry on.
+        let _ = std::fs::remove_file(pc.dir.join("latest-copy.lockwell"));
+        let mut v = Vault::open(&bytes, PW).unwrap();
+        let (notice, save) = pc.check_rollback(&mut v, &bytes);
+        assert!(notice.unwrap().contains("older than one this computer has already opened"));
+        assert!(save);
+        pc.set_unlocked(v);
+        pc.with_vault(true, |_| Ok(())).unwrap();
+        pc.lock_now();
+        let bytes = std::fs::read(pc.vault_file()).unwrap();
+        let mut v = Vault::open(&bytes, PW).unwrap();
+        assert_eq!(pc.check_rollback(&mut v, &bytes), (None, false));
+        for d in [&shared, &pc.dir] {
             let _ = std::fs::remove_dir_all(d);
         }
     }

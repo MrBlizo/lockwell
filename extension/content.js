@@ -5,6 +5,10 @@
 // * Notices when a login form is submitted and offers to save or update it.
 // * On sign-up and change-password forms, suggests a strong new password.
 // * Fills payment forms from Credit Cards and address forms from Identities.
+// * Warns on pages whose address imitates a site you have a login for, and
+//   when a password saved for another site is typed by hand.
+// * Offers to save and use passkeys in Lockwell (webauthn.js, in the page,
+//   passes the page's passkey requests here).
 //
 // Everything Lockwell draws lives in a closed shadow root, so the page's own
 // scripts can't read it. Nothing is filled without a click (or Ctrl+Shift+L).
@@ -243,14 +247,41 @@
     .btn:hover { background: var(--hover); }
     .btn.primary { color: #fff; border-color: var(--accent); background: var(--accent); }
     .btn.primary:hover { background: var(--accent-hover); }
+    .alert { position: fixed; top: 16px; right: 16px; width: 360px; padding: 16px; display: none; border-left: 4px solid var(--warn); }
+    .alert.on { display: block; animation: pop .18s ease-out; }
+    .alert.danger { --warn: #d92d20; }
+    .alert.caution { --warn: #dc8a00; }
+    .alert .title { display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 14px; }
+    .alert .title .sign { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--warn); color: #fff; font-size: 14px; font-weight: 800; }
+    .alert p { margin: 8px 0 14px; font-size: 13px; color: var(--fg); line-height: 1.45; word-break: break-word; }
+    .alert b { font-weight: 700; }
+    .alert .btn.go { color: #fff; border-color: var(--warn); background: var(--warn); }
+    .warn-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px; margin-bottom: 4px; border-radius: 7px; font-size: 12.5px; line-height: 1.4; color: var(--fg); background: rgba(217,45,32,.1); }
+    .warn-row .sign { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; background: #d92d20; color: #fff; font-size: 12px; font-weight: 800; }
+    .pk { position: fixed; top: 16px; right: 16px; width: 392px; max-width: calc(100vw - 32px); padding: 16px; display: none; }
+    .pk.on { display: block; animation: pop .18s ease-out; }
+    .pk .title { display: flex; gap: 10px; align-items: center; font-weight: 650; font-size: 14px; }
+    .pk .title .mark { width: 22px; height: 22px; }
+    .pk p { margin: 8px 0 12px; font-size: 13px; color: var(--muted); line-height: 1.45; word-break: break-word; }
+    .pk p b { color: var(--fg); font-weight: 650; }
+    .pk .list { display: flex; flex-direction: column; gap: 2px; margin: 4px -6px 10px; }
+    .pk .row { align-items: center; }
+    .pk .row .btn, .pk .link { white-space: nowrap; }
+    .pk .link { border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 600; cursor: pointer; padding: 7px 4px; margin-right: auto; }
+    .av.passkey { background: #6941c6; font-size: 14px; }
+    .sect { padding: 6px 8px 2px; font-size: 11px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
     @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
   </style>
   <button class="badge" part="badge" title="Lockwell" aria-label="Fill with Lockwell">${MARK}</button>
   <div class="menu panel" role="listbox"></div>
-  <div class="bar panel" role="dialog" aria-live="polite"></div>`;
+  <div class="bar panel" role="dialog" aria-live="polite"></div>
+  <div class="alert panel" role="alertdialog" aria-live="assertive"></div>
+  <div class="pk panel" role="dialog" aria-live="polite"></div>`;
   const badge = root.querySelector(".badge");
   const menu = root.querySelector(".menu");
   const bar = root.querySelector(".bar");
+  const alertBox = root.querySelector(".alert");
+  const pkBox = root.querySelector(".pk");
   const markEl = () => {
     const m = el("span", "mark");
     m.innerHTML = MARK;
@@ -277,6 +308,8 @@
   function modeFor(el) {
     if (isPassword(el)) return visible(el) ? (isNewPassword(el) ? "signup" : "login") : null;
     if (isCardField(el)) return "card";
+    // A page waiting for a passkey sign-in: its username field offers passkeys.
+    if (pendingGet && isUserish(el) && visible(el)) return "login";
     const { user, pw } = loginFields();
     if (el === user && (pw || !isAddressField(el))) return "login";
     if (isAddressField(el)) return "address";
@@ -313,6 +346,9 @@
       anchorMode = mode;
       badge.classList.add("on");
       place();
+      if (mode === "login" || mode === "signup") checkSite();
+      // Like the browser's own passkey suggestions in a sign-in field.
+      if (mode === "login" && pendingGet && changed && !isPassword(el)) openMenu();
       // Like a browser's own suggestion: offer a password as soon as an empty new-password field is focused.
       if (mode === "signup" && changed && !el.value && Date.now() > quietUntil) openMenu();
     },
@@ -365,13 +401,25 @@
     if (anchorMode === "card") return openList("cards");
     if (anchorMode === "address") return openList("identities");
     menuHead("Lockwell");
+    // A page waiting for a passkey sign-in (conditional mediation): offer them first.
+    if (pendingGet) {
+      menu.append(el("div", "sect", "Passkeys"));
+      for (const k of pendingGet.items) menu.append(passkeyButton(pendingGet, k));
+      menu.append(el("div", "sect", "Passwords"));
+    }
+    const fake = await checkSite();
+    if (fake) {
+      const w = el("div", "warn-row");
+      w.append(el("span", "sign", "!"), el("span", null, `This page isn't ${fake}, though its address looks like it. Lockwell won't fill your ${fake} login here.`));
+      menu.append(w);
+    }
     const r = await send({ cmd: "matches" });
     if (!r || r.type !== "matches") {
       menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
       return;
     }
     if (!r.items.length) {
-      menu.append(el("div", "empty", "No logins saved for this site yet. Sign in and Lockwell will offer to save it."));
+      if (!fake) menu.append(el("div", "empty", "No logins saved for this site yet. Sign in and Lockwell will offer to save it."));
       return;
     }
     for (const it of r.items) {
@@ -418,6 +466,7 @@
       menu.classList.remove("on");
       const targets = newPasswordFields(field);
       quietUntil = Date.now() + 1500;
+      lastFilled = r.password;
       for (const f of targets.length ? targets : [field]) setValue(f, r.password);
       // Not "filled from Lockwell": after the form is sent, Lockwell offers to save it.
       lastFilled = "";
@@ -552,7 +601,9 @@
       return;
     }
     const password = pw?.value || "";
-    if (!password || password === lastFilled || Date.now() - lastOffer < 1500) return;
+    if (pw) checkTyped(pw);
+    // Never offer to save a login on a page that imitates another site.
+    if (!password || password === lastFilled || siteVerdict || Date.now() - lastOffer < 1500) return;
     lastOffer = Date.now();
     send({ cmd: "offer-save", username: user?.value || "", password }).then((r) => {
       if (r?.show) showBar(r.show, r.username ?? (user?.value || ""), location.hostname);
@@ -568,6 +619,72 @@
     const b = e.target instanceof Element ? e.target.closest("button, input[type=submit], [role=button]") : null;
     if (b && !e.composedPath().includes(hostEl) && (passwords().length || loginFields().user?.value)) capture();
   }, true);
+
+  // ------------------------------------------------------------ phishing
+
+  // The site this page seems to imitate (asked once per page), or null.
+  let siteVerdict = null;
+  let siteAsked = null;
+  function checkSite() {
+    siteAsked ??= send({ cmd: "site-check" }).then((r) => {
+      siteVerdict = r?.type === "site_check" ? r.imitates || null : null;
+      if (siteVerdict) showAlert("danger", siteVerdict, null);
+      return siteVerdict;
+    });
+    return siteAsked;
+  }
+
+  // A password typed by hand: is it one saved for a different site?
+  const checked = new WeakMap();
+  async function checkTyped(field) {
+    const value = field.value;
+    if (!value || value.length < 6 || value === lastFilled || checked.get(field) === value) return;
+    checked.set(field, value);
+    const r = await send({ cmd: "check-password", password: value });
+    if (r?.type !== "password_check" || !r.elsewhere?.length) return;
+    if (r.imitates) siteVerdict = r.imitates;
+    showAlert(r.imitates ? "danger" : "caution", r.imitates, r.elsewhere);
+  }
+  document.addEventListener("change", (e) => isPassword(e.target) && checkTyped(e.target), true);
+
+  function showAlert(level, imitates, elsewhere) {
+    mount();
+    alertBox.className = `alert panel ${level}`;
+    alertBox.replaceChildren();
+    const title = el("div", "title");
+    const here = location.hostname;
+    const p = el("p");
+    const strong = (t) => el("b", null, t);
+    if (elsewhere && imitates) {
+      title.append(el("span", "sign", "!"), el("span", null, "Stop: this looks like a fake site"));
+      p.append("You just typed your password for ", strong(imitates), " on ", strong(here), ", which only looks like it. Don't send this form. If you already did, change your ", strong(imitates), " password now.");
+    } else if (elsewhere) {
+      title.append(el("span", "sign", "!"), el("span", null, "This password belongs to another site"));
+      p.append("You typed the password you use for ", strong(elsewhere.join(", ")), ". This page is ", strong(here), ". If you didn't mean to, don't send it.");
+    } else {
+      title.append(el("span", "sign", "!"), el("span", null, "This may be a fake site"));
+      p.append("This page is ", strong(here), ", not ", strong(imitates), ", though its address looks like it. Don't type your ", strong(imitates), " password here.");
+    }
+    const row = el("div", "row");
+    const trust = el("button", "btn", "I trust this site");
+    trust.addEventListener("click", async () => {
+      await send({ cmd: "trust-site" });
+      siteVerdict = null;
+      alertBox.classList.remove("on");
+    });
+    row.append(trust);
+    if (imitates) {
+      const go = el("button", "btn go", `Go to ${imitates}`);
+      go.addEventListener("click", () => location.assign(`https://${imitates}/`));
+      row.append(go);
+    } else {
+      const ok = el("button", "btn primary", "Got it");
+      ok.addEventListener("click", () => alertBox.classList.remove("on"));
+      row.append(ok);
+    }
+    alertBox.append(title, p, row);
+    alertBox.classList.add("on");
+  }
 
   function showBar(kind, username, host) {
     mount();
@@ -603,6 +720,149 @@
   send({ cmd: "pending-save" }).then((r) => {
     if (r?.kind) showBar(r.kind, r.username, r.host);
   });
+
+  // ------------------------------------------------------------ passkeys
+
+  const CHANNEL = "lockwell-webauthn";
+  let pendingGet = null; // a conditional sign-in waiting for the person to pick a passkey
+  const answered = new Set();
+  function reply(id, r) {
+    if (answered.has(id)) return;
+    answered.add(id);
+    postMessage({ channel: CHANNEL, dir: "res", id, reply: r }, location.origin);
+  }
+  const FALLBACK = { action: "fallback" };
+  const errorFor = (r) =>
+    ({
+      already_registered: { action: "error", name: "InvalidStateError", message: "This account already has a passkey in Lockwell." },
+      not_allowed: { action: "error", name: "NotAllowedError", message: r?.message },
+      not_supported: { action: "error", name: "NotSupportedError", message: r?.message },
+    })[r?.code] || null;
+
+  async function lockwellReady() {
+    const st = await send({ cmd: "status" });
+    return st?.type === "status" && st.paired && st.state === "unlocked";
+  }
+  const host = () => location.hostname.replace(/^www\./, "");
+
+  function pkPanel(title, text) {
+    mount();
+    pkBox.replaceChildren();
+    const t = el("div", "title");
+    t.append(markEl(), el("span", null, title));
+    pkBox.append(t);
+    if (text) pkBox.append(text);
+    pkBox.classList.add("on");
+  }
+  const closePk = () => pkBox.classList.remove("on");
+
+  function passkeyButton(req, k) {
+    const b = itemButton("KEY", k.title, k.user_name || "Passkey", (e) => e.isTrusted && usePasskey(req, k));
+    const av = b.querySelector(".av");
+    av.className = "av passkey";
+    av.textContent = "\u{1F511}";
+    return b;
+  }
+
+  async function onCreate(id, req) {
+    if (!(await lockwellReady())) return reply(id, FALLBACK);
+    const p = el("p");
+    const site = req.rp_id || host();
+    p.append("Lockwell keeps it with your logins, so you can sign in on every computer where you use Lockwell. Account: ", el("b", null, req.user_name || req.user_display_name || "—"));
+    pkPanel(`Save a passkey for ${site}?`, p);
+    const row = el("div", "row");
+    const other = el("button", "link", "Use another device");
+    const cancel = el("button", "btn", "Cancel");
+    const save = el("button", "btn primary", "Save in Lockwell");
+    other.addEventListener("click", (e) => e.isTrusted && (closePk(), reply(id, FALLBACK)));
+    cancel.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      closePk();
+      reply(id, { action: "error", name: "NotAllowedError", message: "The person cancelled." });
+    });
+    save.addEventListener("click", async (e) => {
+      if (!e.isTrusted) return;
+      save.disabled = true;
+      const r = await send({ cmd: "passkey-create", request: req });
+      if (r?.type === "passkey_created") {
+        reply(id, { action: "created", data: r });
+        p.textContent = "Passkey saved in Lockwell.";
+        row.replaceChildren();
+        setTimeout(closePk, 1400);
+      } else if (errorFor(r)) {
+        closePk();
+        reply(id, errorFor(r));
+      } else {
+        p.textContent = messageFor(r) || "Lockwell couldn't save the passkey.";
+        save.disabled = false;
+      }
+    });
+    row.append(other, cancel, save);
+    pkBox.append(row);
+    save.focus();
+  }
+
+  async function usePasskey(req, k) {
+    const r = await send({ cmd: "passkey-get", rp_id: req.rp_id, credential_id: k.credential_id, challenge: req.challenge });
+    if (r?.type === "passkey_assertion") {
+      closePk();
+      menu.classList.remove("on");
+      if (pendingGet === req) pendingGet = null;
+      reply(req.id, { action: "assertion", data: r });
+    } else if (errorFor(r)) {
+      closePk();
+      reply(req.id, errorFor(r));
+    } else {
+      showNote(messageFor(r) || "Lockwell couldn't sign in with that passkey.");
+    }
+  }
+
+  async function onGet(id, req) {
+    const list = await send({ cmd: "passkey-list", rp_id: req.rp_id, allow: req.allow });
+    if (list?.type !== "passkeys" || !list.items.length) return reply(id, FALLBACK);
+    const pending = { ...req, id, items: list.items };
+    if (req.conditional) {
+      // Shown in Lockwell's menu in the sign-in field, like the browser's own suggestions.
+      pendingGet = pending;
+      return;
+    }
+    pkPanel(`Sign in to ${req.rp_id || host()} with a passkey`, null);
+    const listEl = el("div", "list");
+    for (const k of list.items) listEl.append(passkeyButton(pending, k));
+    const row = el("div", "row");
+    const other = el("button", "link", "Use another device");
+    const cancel = el("button", "btn", "Cancel");
+    other.addEventListener("click", (e) => e.isTrusted && (closePk(), reply(id, FALLBACK)));
+    cancel.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      closePk();
+      reply(id, { action: "error", name: "NotAllowedError", message: "The person cancelled." });
+    });
+    row.append(other, cancel);
+    pkBox.append(listEl, row);
+    listEl.querySelector(".item")?.focus();
+  }
+
+  addEventListener("message", (e) => {
+    if (e.source !== window || e.data?.channel !== CHANNEL) return;
+    const { dir, id, kind, payload } = e.data;
+    if (dir === "cancel") {
+      answered.add(id);
+      if (pendingGet?.id === id) pendingGet = null;
+      closePk();
+      return;
+    }
+    if (dir !== "req" || typeof id !== "number" || !payload) return;
+    // A new request replaces a waiting conditional one.
+    if (pendingGet) {
+      reply(pendingGet.id, { action: "error", name: "AbortError", message: "Replaced by a new request." });
+      pendingGet = null;
+    }
+    const run = kind === "create" ? onCreate(id, payload) : kind === "get" ? onGet(id, payload) : Promise.resolve(reply(id, FALLBACK));
+    run.catch(() => reply(id, FALLBACK));
+  });
+  // Tell webauthn.js (in the page) that Lockwell is listening.
+  postMessage({ channel: CHANNEL, dir: "ready" }, location.origin);
 
   // One-time-code fields that appear after a fill.
   new MutationObserver(() => {

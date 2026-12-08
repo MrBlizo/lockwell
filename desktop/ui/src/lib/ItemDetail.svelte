@@ -64,6 +64,20 @@
     }
   }
 
+  let deletingKey = $state<string | null>(null);
+  async function removePasskey(credentialId: string) {
+    if (!item) return;
+    try {
+      await api.passkeyDelete(item.id, credentialId);
+      item.passkeys = item.passkeys.filter((k) => k.credential_id !== credentialId);
+      deletingKey = null;
+      toast("Passkey removed from Lockwell. Remove it in the website's settings too.", "ok", 6000);
+      onChanged();
+    } catch (e) {
+      toast(errText(e), "error");
+    }
+  }
+
   async function reload() {
     try {
       item = await api.getItem(id);
@@ -268,6 +282,31 @@
             </div>
           </div>
         {/each}
+      </section>
+    {/if}
+
+    {#if item.passkeys.length}
+      <section class="card block atts">
+        <div class="atts-head">
+          <Icon name="key" size={16} />
+          <span>Passkeys</span>
+        </div>
+        {#each item.passkeys as k (k.credential_id)}
+          <div class="arow">
+            <span class="pk-badge"><Icon name="key" size={16} /></span>
+            <div class="aname">
+              <div class="t">{k.user_name || "Passkey"}</div>
+              <div class="faint small">{k.rp_id} · created {formatDate(k.created)}</div>
+            </div>
+            {#if deletingKey === k.credential_id}
+              <button class="btn small" onclick={() => (deletingKey = null)}>Keep</button>
+              <button class="btn small danger" onclick={() => removePasskey(k.credential_id)}>Remove passkey</button>
+            {:else}
+              <button class="icon-btn" title="Remove" onclick={() => (deletingKey = k.credential_id)}><Icon name="trash" /></button>
+            {/if}
+          </div>
+        {/each}
+        <p class="faint small none">Sign in to {item.passkeys[0].rp_id} with the Lockwell browser extension: choose the passkey when the website asks for one.</p>
       </section>
     {/if}
 
@@ -620,5 +659,18 @@
   }
   .dialog p {
     margin: -6px 0 0;
+  }
+  .pk-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: #fff;
+    background: #6941c6;
+  }
+  .pk-badge :global(svg) {
+    color: #fff !important;
   }
 </style>

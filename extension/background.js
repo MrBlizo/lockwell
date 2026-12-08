@@ -38,11 +38,31 @@ function native(req) {
             });
             return;
           }
+          if (res?.type === "status") keepUpToDate(res.extension_version);
           resolve(res || { type: "error", code: "internal", message: "No answer from Lockwell." });
         });
       }),
   );
 }
+
+// An extension loaded from Lockwell's own folder ("Load unpacked") picks up the
+// newer copy Lockwell writes there after an update by reloading itself. At most
+// once an hour per version, so a copy loaded from somewhere else doesn't loop.
+async function keepUpToDate(bundled) {
+  const mine = chrome.runtime.getManifest().version;
+  if (!bundled || bundled === mine || !chrome.management?.getSelf) return;
+  try {
+    const self = await chrome.management.getSelf();
+    if (self.installType !== "development") return;
+    const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+    if (reloadedFor?.version === bundled && Date.now() - reloadedFor.at < 3_600_000) return;
+    await chrome.storage.local.set({ reloadedFor: { version: bundled, at: Date.now() } });
+    chrome.runtime.reload();
+  } catch {
+    // Not available in this browser: the person reloads it themselves.
+  }
+}
+chrome.runtime.onStartup?.addListener(() => native({ type: "status" }));
 
 function browserName() {
   const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);
@@ -163,6 +183,25 @@ async function confirmSave(t) {
 
 chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove([saveKey(tabId), userKey(tabId)]));
 
+// ---------------------------------------------------------------- phishing
+
+// Sites the person said they trust after a warning (origins only).
+async function isTrusted(origin) {
+  const { trusted = [] } = await chrome.storage.local.get("trusted");
+  return trusted.includes(origin);
+}
+
+// At most 12 typed-password checks per tab per minute.
+const checks = new Map();
+function allowCheck(tabId) {
+  const now = Date.now();
+  const recent = (checks.get(tabId) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= 12) return false;
+  recent.push(now);
+  checks.set(tabId, recent);
+  return true;
+}
+
 // ---------------------------------------------------------------- messages
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -209,6 +248,57 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const t = await target(sender);
         const username = String(msg.username || "").trim().slice(0, 200);
         if (t?.origin && username) await chrome.storage.session.set({ [userKey(t.tabId)]: { origin: t.origin, username, expires: Date.now() + USER_TTL_MS } });
+        return { ok: true };
+      }
+      case "site-check": {
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin || (await isTrusted(t.origin))) return { type: "site_check", imitates: null };
+        return native({ type: "site_check", origin: t.origin });
+      }
+      case "check-password": {
+        const t = await target(sender);
+        const password = String(msg.password || "");
+        if (!sender.tab || !t?.origin || !password || (await isTrusted(t.origin)) || !allowCheck(t.tabId)) {
+          return { type: "password_check", elsewhere: [], imitates: null };
+        }
+        return native({ type: "check_password", origin: t.origin, password });
+      }
+      case "passkey-create": {
+        // Only for the top frame of the tab that asked, with the origin the browser reports.
+        const t = await target(sender);
+        const q = msg.request || {};
+        if (!sender.tab || !t?.origin) return { type: "error", code: "not_allowed", message: "Passkeys only work on websites." };
+        return native({
+          type: "passkey_create",
+          origin: t.origin,
+          request: {
+            rp_id: q.rp_id ?? null,
+            rp_name: String(q.rp_name || ""),
+            user_id: String(q.user_id || ""),
+            user_name: String(q.user_name || ""),
+            user_display_name: String(q.user_display_name || ""),
+            challenge: String(q.challenge || ""),
+            algorithms: Array.isArray(q.algorithms) ? q.algorithms.filter(Number.isFinite) : [],
+            exclude: Array.isArray(q.exclude) ? q.exclude.map(String) : [],
+          },
+        });
+      }
+      case "passkey-list": {
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin) return { type: "passkeys", items: [] };
+        return native({ type: "passkey_list", origin: t.origin, rp_id: msg.rp_id ?? null, allow: Array.isArray(msg.allow) ? msg.allow.map(String) : [] });
+      }
+      case "passkey-get": {
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin) return { type: "error", code: "not_allowed", message: "Passkeys only work on websites." };
+        return native({ type: "passkey_get", origin: t.origin, rp_id: msg.rp_id ?? null, credential_id: String(msg.credential_id || ""), challenge: String(msg.challenge || "") });
+      }
+      case "trust-site": {
+        const t = await target(sender);
+        if (t?.origin) {
+          const { trusted = [] } = await chrome.storage.local.get("trusted");
+          if (!trusted.includes(t.origin)) await chrome.storage.local.set({ trusted: [...trusted, t.origin].slice(-500) });
+        }
         return { ok: true };
       }
       case "offer-save":

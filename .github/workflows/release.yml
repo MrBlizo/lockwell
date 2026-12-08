@@ -57,7 +57,7 @@ jobs:
           $name = "Lockwell_${v}_x64_en-US.msi"
           Copy-Item $msi.FullName "dist\$name"
           Copy-Item "$($msi.FullName).sig" "dist\$name.sig"
-          Compress-Archive -Path extension\* -DestinationPath "dist\Lockwell-extension_${v}.zip"
+          node scripts/pack-extension.mjs dist
           Get-ChildItem dist | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
           # What installed copies of Lockwell read to find and verify this update.

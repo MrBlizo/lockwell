@@ -20,7 +20,7 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-fn file(vault_dir: &Path, id: &str) -> Res<PathBuf> {
+pub fn file(vault_dir: &Path, id: &str) -> Res<PathBuf> {
     if !valid_id(id) {
         return Err("That attachment id isn't valid.".into());
     }

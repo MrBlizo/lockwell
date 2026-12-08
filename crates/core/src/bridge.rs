@@ -73,6 +73,32 @@ pub enum Request {
     FillIdentity { origin: String, item_id: String },
     /// Start Lockwell if it isn't running (handled by the host itself).
     Launch,
+    /// Does `origin` imitate a site the person has a login for? (Host names
+    /// only; asked once per page with a password field.)
+    SiteCheck { origin: String },
+    /// The person typed `password` by hand on `origin`: is it the password of
+    /// a login for a *different* site? Nothing is stored.
+    CheckPassword { origin: String, password: String },
+    /// Make and save a passkey for the page (after the person chose Lockwell).
+    PasskeyCreate { origin: String, request: crate::passkey::CreateRequest },
+    /// Passkeys that can sign in on the page (`allow`: the page's
+    /// `allowCredentials` ids, if it named any).
+    PasskeyList {
+        origin: String,
+        rp_id: Option<String>,
+        #[serde(default)]
+        allow: Vec<String>,
+    },
+    /// Sign in on the page with one passkey (after the person chose it).
+    PasskeyGet { origin: String, rp_id: Option<String>, credential_id: String, challenge: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PasskeyItem {
+    pub credential_id: String,
+    pub item_id: String,
+    pub title: String,
+    pub user_name: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -113,7 +139,14 @@ pub struct MatchItem {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
-    Status { state: AppState, paired: bool },
+    Status {
+        state: AppState,
+        paired: bool,
+        /// The extension version built into the app; an extension loaded from
+        /// Lockwell's folder reloads itself when it differs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extension_version: Option<String>,
+    },
     /// Waiting for the person to approve this browser in Lockwell.
     Pending { code: String },
     Matches { items: Vec<MatchItem> },
@@ -136,6 +169,14 @@ pub enum Response {
     },
     /// The host started Lockwell.
     Launched,
+    /// `imitates`: the site (such as `paypal.com`) this page seems to pretend to be.
+    SiteCheck { imitates: Option<String> },
+    /// `elsewhere`: the sites (up to three) whose saved password was just typed
+    /// on a page that isn't one of them. Empty when all is well.
+    PasswordCheck { elsewhere: Vec<String>, imitates: Option<String> },
+    PasskeyCreated(crate::passkey::Created),
+    Passkeys { items: Vec<PasskeyItem> },
+    PasskeyAssertion(crate::passkey::Assertion),
     Error { code: ErrorCode, message: String },
 }
 
@@ -150,6 +191,12 @@ pub enum ErrorCode {
     Denied,
     NoMatch,
     BadRequest,
+    /// Passkeys: not allowed on this page (WebAuthn's NotAllowedError).
+    NotAllowed,
+    /// Passkeys: already registered (WebAuthn's InvalidStateError).
+    AlreadyRegistered,
+    /// Passkeys: no supported algorithm (WebAuthn's NotSupportedError).
+    NotSupported,
     Internal,
 }
 
@@ -239,7 +286,7 @@ mod tests {
     fn messages_have_stable_json() {
         let e: Envelope = serde_json::from_str(r#"{"v":1,"key":"k","req":{"type":"fill","origin":"https://a.com","item_id":"x"}}"#).unwrap();
         assert!(matches!(e.req, Request::Fill { .. }));
-        let r = serde_json::to_string(&Response::Status { state: AppState::Locked, paired: true }).unwrap();
+        let r = serde_json::to_string(&Response::Status { state: AppState::Locked, paired: true, extension_version: None }).unwrap();
         assert_eq!(r, r#"{"type":"status","state":"locked","paired":true}"#);
         let r = serde_json::to_string(&Response::error(ErrorCode::NotPaired, "x")).unwrap();
         assert_eq!(r, r#"{"type":"error","code":"not_paired","message":"x"}"#);
