@@ -90,6 +90,7 @@ export interface ItemView {
   history: { index: number; replaced: number }[];
   icon_host: string | null;
   attachments: AttachmentView[];
+  passkeys: PasskeyView[];
 }
 
 export interface AttachmentView {
@@ -198,6 +199,13 @@ export interface PairRequest {
 
 export type CsvSource = "auto" | "one_password" | "bitwarden" | "chrome" | "firefox";
 
+export interface PasskeyView {
+  credential_id: string;
+  rp_id: string;
+  user_name: string;
+  created: number;
+}
+
 export interface ImportSummary {
   imported: number;
   skipped: number;
@@ -278,6 +286,7 @@ export const api = {
     invoke<ImportSummary>("import_kdbx", { path, password, keyfile, vaultId }),
   importCxf: (path: string, vaultId: string) => invoke<ImportSummary>("import_cxf", { path, vaultId }),
   exportCxf: (path: string) => invoke<number>("export_cxf", { path }),
+  passkeyDelete: (itemId: string, credentialId: string) => invoke<void>("passkey_delete", { itemId, credentialId }),
   importBackup: (path: string, password: string) => invoke<number>("import_backup", { path, password }),
 
   getSettings: () => invoke<Settings>("get_settings"),

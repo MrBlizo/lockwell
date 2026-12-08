@@ -243,6 +243,36 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         return native({ type: "check_password", origin: t.origin, password });
       }
+      case "passkey-create": {
+        // Only for the top frame of the tab that asked, with the origin the browser reports.
+        const t = await target(sender);
+        const q = msg.request || {};
+        if (!sender.tab || !t?.origin) return { type: "error", code: "not_allowed", message: "Passkeys only work on websites." };
+        return native({
+          type: "passkey_create",
+          origin: t.origin,
+          request: {
+            rp_id: q.rp_id ?? null,
+            rp_name: String(q.rp_name || ""),
+            user_id: String(q.user_id || ""),
+            user_name: String(q.user_name || ""),
+            user_display_name: String(q.user_display_name || ""),
+            challenge: String(q.challenge || ""),
+            algorithms: Array.isArray(q.algorithms) ? q.algorithms.filter(Number.isFinite) : [],
+            exclude: Array.isArray(q.exclude) ? q.exclude.map(String) : [],
+          },
+        });
+      }
+      case "passkey-list": {
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin) return { type: "passkeys", items: [] };
+        return native({ type: "passkey_list", origin: t.origin, rp_id: msg.rp_id ?? null, allow: Array.isArray(msg.allow) ? msg.allow.map(String) : [] });
+      }
+      case "passkey-get": {
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin) return { type: "error", code: "not_allowed", message: "Passkeys only work on websites." };
+        return native({ type: "passkey_get", origin: t.origin, rp_id: msg.rp_id ?? null, credential_id: String(msg.credential_id || ""), challenge: String(msg.challenge || "") });
+      }
       case "trust-site": {
         const t = await target(sender);
         if (t?.origin) {

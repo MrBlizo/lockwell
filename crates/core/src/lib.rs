@@ -10,6 +10,7 @@ pub mod health;
 pub mod import;
 pub mod kdbx;
 pub mod matching;
+pub mod passkey;
 pub mod phishing;
 pub mod siteicon;
 pub mod totp;

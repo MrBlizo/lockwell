@@ -79,6 +79,26 @@ pub enum Request {
     /// The person typed `password` by hand on `origin`: is it the password of
     /// a login for a *different* site? Nothing is stored.
     CheckPassword { origin: String, password: String },
+    /// Make and save a passkey for the page (after the person chose Lockwell).
+    PasskeyCreate { origin: String, request: crate::passkey::CreateRequest },
+    /// Passkeys that can sign in on the page (`allow`: the page's
+    /// `allowCredentials` ids, if it named any).
+    PasskeyList {
+        origin: String,
+        rp_id: Option<String>,
+        #[serde(default)]
+        allow: Vec<String>,
+    },
+    /// Sign in on the page with one passkey (after the person chose it).
+    PasskeyGet { origin: String, rp_id: Option<String>, credential_id: String, challenge: String },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PasskeyItem {
+    pub credential_id: String,
+    pub item_id: String,
+    pub title: String,
+    pub user_name: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -147,6 +167,9 @@ pub enum Response {
     /// `elsewhere`: the sites (up to three) whose saved password was just typed
     /// on a page that isn't one of them. Empty when all is well.
     PasswordCheck { elsewhere: Vec<String>, imitates: Option<String> },
+    PasskeyCreated(crate::passkey::Created),
+    Passkeys { items: Vec<PasskeyItem> },
+    PasskeyAssertion(crate::passkey::Assertion),
     Error { code: ErrorCode, message: String },
 }
 
@@ -161,6 +184,12 @@ pub enum ErrorCode {
     Denied,
     NoMatch,
     BadRequest,
+    /// Passkeys: not allowed on this page (WebAuthn's NotAllowedError).
+    NotAllowed,
+    /// Passkeys: already registered (WebAuthn's InvalidStateError).
+    AlreadyRegistered,
+    /// Passkeys: no supported algorithm (WebAuthn's NotSupportedError).
+    NotSupported,
     Internal,
 }
 

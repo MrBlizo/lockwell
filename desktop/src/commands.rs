@@ -389,6 +389,16 @@ pub struct ItemView {
     history: Vec<HistoryView>,
     icon_host: Option<String>,
     attachments: Vec<crate::attachments::AttachmentView>,
+    passkeys: Vec<PasskeyView>,
+}
+
+/// A passkey on an item, without its key.
+#[derive(Serialize)]
+pub struct PasskeyView {
+    credential_id: String,
+    rp_id: String,
+    user_name: String,
+    created: u64,
 }
 
 /// An earlier value, without the value itself.
@@ -426,6 +436,11 @@ fn item_view(i: &Item) -> ItemView {
         history: i.history.iter().enumerate().map(|(index, h)| HistoryView { index, replaced: h.replaced }).collect(),
         icon_host: i.urls().iter().find_map(|u| siteicon::icon_host(u)),
         attachments: i.attachments.iter().map(crate::attachments::view).collect(),
+        passkeys: i
+            .passkeys
+            .iter()
+            .map(|p| PasskeyView { credential_id: p.credential_id.clone(), rp_id: p.rp_id.clone(), user_name: p.user_name.clone(), created: p.created })
+            .collect(),
     }
 }
 
@@ -959,6 +974,22 @@ pub async fn move_item(state: State<'_, AppState>, id: String, vault_id: String)
 #[tauri::command]
 pub async fn duplicate_item(state: State<'_, AppState>, id: String, vault_id: String) -> Res<String> {
     state.with_vault(true, |v| v.duplicate_item(&id, &vault_id, now()).map_err(err))
+}
+
+/// Remove a passkey from an item. The website keeps its copy of the public
+/// key; the person should remove the passkey in the website's settings too.
+#[tauri::command]
+pub async fn passkey_delete(state: State<'_, AppState>, item_id: String, credential_id: String) -> Res<()> {
+    state.with_vault(true, |v| {
+        let item = v.item_mut(&item_id).map_err(err)?;
+        let before = item.passkeys.len();
+        item.passkeys.retain(|p| p.credential_id != credential_id);
+        if item.passkeys.len() == before {
+            return Err("That passkey was not found.".into());
+        }
+        item.updated = now();
+        Ok(())
+    })
 }
 
 #[tauri::command]

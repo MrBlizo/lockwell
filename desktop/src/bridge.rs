@@ -11,7 +11,7 @@
 
 use crate::commands::AppState;
 use crate::store::PairedBrowser;
-use lockwell_core::bridge::{self, AppState as BridgeState, CardItem, ErrorCode, HostEnvelope, IdentityItem, MatchItem, Request, Response};
+use lockwell_core::bridge::{PasskeyItem, self, AppState as BridgeState, CardItem, ErrorCode, HostEnvelope, IdentityItem, MatchItem, Request, Response};
 use lockwell_core::matching;
 use lockwell_core::totp;
 use lockwell_core::vault::{new_id, now, template, ItemKind};
@@ -143,6 +143,17 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
                 Request::FillIdentity { origin, item_id } => fill_identity(st, &origin, &item_id),
                 Request::SiteCheck { origin } => site_check(st, &origin),
                 Request::CheckPassword { origin, password } => check_password(st, &origin, &Zeroizing::new(password)),
+                Request::PasskeyCreate { origin, request } => {
+                    let r = passkey_create(st, &origin, &request);
+                    if matches!(r, Response::PasskeyCreated(_)) {
+                        notify(Notice::VaultChanged);
+                    }
+                    r
+                }
+                Request::PasskeyList { origin, rp_id, allow } => passkey_list(st, &origin, rp_id.as_deref(), &allow),
+                Request::PasskeyGet { origin, rp_id, credential_id, challenge } => {
+                    passkey_get(st, &origin, rp_id.as_deref(), &credential_id, &challenge)
+                }
                 Request::Status | Request::Pair { .. } | Request::Launch => unreachable!(),
             }
         }
@@ -269,6 +280,97 @@ fn check_password(st: &AppState, origin: &str, password: &str) -> Response {
             .map(str::to_string)
             .or_else(|| imitated_site(v, origin, &page.host));
         Response::PasswordCheck { elsewhere, imitates }
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn passkey_error(e: lockwell_core::passkey::PasskeyError) -> Response {
+    use lockwell_core::passkey::PasskeyError as E;
+    let code = match e {
+        E::NotAllowed(_) => ErrorCode::NotAllowed,
+        E::AlreadyRegistered => ErrorCode::AlreadyRegistered,
+        E::NotSupported => ErrorCode::NotSupported,
+        E::Invalid(_) => ErrorCode::BadRequest,
+    };
+    Response::error(code, e.to_string())
+}
+
+fn passkey_create(st: &AppState, origin: &str, req: &lockwell_core::passkey::CreateRequest) -> Response {
+    st.with_vault(true, |v| {
+        let existing: Vec<String> = v.active_items().flat_map(|i| i.passkeys.iter().map(|p| p.credential_id.clone())).collect();
+        let (pk, created) = match lockwell_core::passkey::create(origin, req, existing.iter().map(String::as_str)) {
+            Ok(x) => x,
+            Err(e) => return Ok(passkey_error(e)),
+        };
+        // Add it to the login for this site and account, or to a new login.
+        let site_url = format!("https://{}", pk.rp_id);
+        let target = v
+            .active_items()
+            .filter(|i| i.kind == ItemKind::Login)
+            .filter(|i| matching::best_match(i.urls().iter().map(String::as_str), &site_url).is_some() || matching::best_match(i.urls().iter().map(String::as_str), origin).is_some())
+            .find(|i| {
+                let u = i.field_value("username");
+                u.is_empty() || u.eq_ignore_ascii_case(&pk.user_name)
+            })
+            .map(|i| i.id.clone());
+        match target {
+            Some(id) => {
+                let item = v.item_mut(&id).map_err(|e| e.to_string())?;
+                if item.field_value("username").is_empty() {
+                    if let Some(f) = item.fields.iter_mut().find(|f| f.key == "username") {
+                        f.value = pk.user_name.clone();
+                    }
+                }
+                item.passkeys.push(pk);
+                item.updated = lockwell_core::vault::now();
+            }
+            None => {
+                let vault_id = v.vaults.first().map(|m| m.id.clone()).ok_or("There is no vault to save the passkey in.")?;
+                let mut item = lockwell_core::vault::Item::default();
+                item.vault_id = vault_id;
+                item.kind = ItemKind::Login;
+                item.title = if req.rp_name.trim().is_empty() { pk.rp_id.clone() } else { req.rp_name.trim().chars().take(100).collect() };
+                item.fields = lockwell_core::vault::template(ItemKind::Login);
+                for f in item.fields.iter_mut() {
+                    match f.key.as_str() {
+                        "username" => f.value = pk.user_name.clone(),
+                        "url" => f.value = site_url.clone(),
+                        _ => {}
+                    }
+                }
+                item.passkeys.push(pk);
+                v.add_item(item);
+            }
+        }
+        Ok(Response::PasskeyCreated(created))
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn passkey_list(st: &AppState, origin: &str, rp_id: Option<&str>, allow: &[String]) -> Response {
+    st.with_vault_ro(|v| {
+        let mut items: Vec<PasskeyItem> = v
+            .active_items()
+            .flat_map(|i| i.passkeys.iter().map(move |p| (i, p)))
+            .filter(|(_, p)| lockwell_core::passkey::usable(p, origin, rp_id))
+            .filter(|(_, p)| allow.is_empty() || allow.iter().any(|a| a.trim_end_matches('=') == p.credential_id))
+            .map(|(i, p)| PasskeyItem { credential_id: p.credential_id.clone(), item_id: i.id.clone(), title: i.title.clone(), user_name: p.user_name.clone() })
+            .collect();
+        items.sort_by_key(|p| (p.title.to_lowercase(), p.user_name.to_lowercase()));
+        Response::Passkeys { items }
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn passkey_get(st: &AppState, origin: &str, rp_id: Option<&str>, credential_id: &str, challenge: &str) -> Response {
+    st.with_vault_ro(|v| {
+        let Some(pk) = v.active_items().flat_map(|i| i.passkeys.iter()).find(|p| p.credential_id == credential_id.trim_end_matches('=')) else {
+            return Response::error(ErrorCode::NoMatch, "That passkey isn't in Lockwell any more.");
+        };
+        match lockwell_core::passkey::assert(pk, origin, rp_id, challenge) {
+            Ok(a) => Response::PasskeyAssertion(a),
+            Err(e) => passkey_error(e),
+        }
     })
     .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
 }
@@ -645,6 +747,87 @@ mod tests {
 
         st.lock_now();
         assert!(matches!(check("https://paypa1.com"), Response::Error { code: ErrorCode::Locked, .. }));
+    }
+
+    #[test]
+    fn passkeys_are_made_listed_and_used_only_on_their_site() {
+        use base64::Engine;
+        let b64 = |b: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b);
+        let key = [5u8; 32];
+        let st = paired_state(&key);
+        let n = RefCell::new(vec![]);
+        // An existing login for the site and account gets the passkey.
+        {
+            let mut guard = st.vault.lock().unwrap();
+            let v = guard.as_mut().unwrap();
+            let mut login = lockwell_core::vault::Item::default();
+            login.vault_id = v.vaults[0].id.clone();
+            login.title = "Example".into();
+            login.fields = template(ItemKind::Login);
+            for f in login.fields.iter_mut() {
+                match f.key.as_str() {
+                    "username" => f.value = "sam@example.com".into(),
+                    "url" => f.value = "https://www.example.com/login".into(),
+                    _ => {}
+                }
+            }
+            v.add_item(login);
+        }
+        let req = lockwell_core::passkey::CreateRequest {
+            rp_id: Some("example.com".into()),
+            rp_name: "Example Inc".into(),
+            user_id: b64(b"u1"),
+            user_name: "sam@example.com".into(),
+            user_display_name: "Sam".into(),
+            challenge: b64(b"reg"),
+            algorithms: vec![-7],
+            exclude: vec![],
+        };
+        let before = st.with_vault_ro(|v| v.active_items().count()).unwrap();
+        let r = send(&st, Some(&key), Request::PasskeyCreate { origin: "https://www.example.com".into(), request: req.clone() }, &n);
+        let Response::PasskeyCreated(created) = r else { panic!("{r:?}") };
+        let (items, with_pk) = st
+            .with_vault_ro(|v| (v.active_items().count(), v.active_items().filter(|i| !i.passkeys.is_empty()).map(|i| i.title.clone()).collect::<Vec<_>>()))
+            .unwrap();
+        assert_eq!((items, with_pk), (before, vec!["Example".to_string()]), "added to the existing login");
+
+        // The same account again: refused, as WebAuthn's excludeCredentials asks.
+        let mut again = req.clone();
+        again.exclude = vec![created.credential_id.clone()];
+        let r = send(&st, Some(&key), Request::PasskeyCreate { origin: "https://www.example.com".into(), request: again }, &n);
+        assert!(matches!(r, Response::Error { code: ErrorCode::AlreadyRegistered, .. }));
+        // Another site's page can't make one for example.com.
+        let r = send(&st, Some(&key), Request::PasskeyCreate { origin: "https://evil.test".into(), request: req.clone() }, &n);
+        assert!(matches!(r, Response::Error { code: ErrorCode::NotAllowed, .. }));
+        // A new site without a login gets a new login item.
+        let mut other = req.clone();
+        other.rp_id = None;
+        other.rp_name = String::new();
+        let r = send(&st, Some(&key), Request::PasskeyCreate { origin: "https://shop.test".into(), request: other }, &n);
+        assert!(matches!(r, Response::PasskeyCreated(_)));
+        assert!(st.with_vault_ro(|v| v.active_items().any(|i| i.title == "shop.test" && i.field_value("url") == "https://shop.test")).unwrap());
+
+        let list = |origin: &str, allow: Vec<String>| {
+            send(&st, Some(&key), Request::PasskeyList { origin: origin.into(), rp_id: Some("example.com".into()), allow }, &n)
+        };
+        let Response::Passkeys { items } = list("https://www.example.com", vec![]) else { panic!() };
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].title.as_str(), items[0].user_name.as_str()), ("Example", "sam@example.com"));
+        assert_eq!(list("https://www.example.com", vec!["AAAA".into()]), Response::Passkeys { items: vec![] });
+        assert!(matches!(list("https://evil.test", vec![]), Response::Passkeys { items } if items.is_empty()));
+
+        let get = |origin: &str| {
+            send(
+                &st,
+                Some(&key),
+                Request::PasskeyGet { origin: origin.into(), rp_id: Some("example.com".into()), credential_id: created.credential_id.clone(), challenge: b64(b"login") },
+                &n,
+            )
+        };
+        assert!(matches!(get("https://login.example.com"), Response::PasskeyAssertion(a) if a.user_handle == b64(b"u1")));
+        assert!(matches!(get("https://evil.test"), Response::Error { code: ErrorCode::NotAllowed, .. }));
+        st.lock_now();
+        assert!(matches!(get("https://login.example.com"), Response::Error { code: ErrorCode::Locked, .. }));
     }
 
     #[test]

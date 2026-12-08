@@ -160,6 +160,7 @@ pub fn run() {
             commands::move_item,
             commands::duplicate_item,
             commands::reveal_history,
+            commands::passkey_delete,
             commands::copy_history,
             commands::open_url,
             commands::generate_password,

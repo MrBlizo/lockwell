@@ -136,6 +136,18 @@ fn item_json(item: &Item) -> Value {
             creds.extend(custom_fields(item, &["credential", "username", "type", "hostname", "expires"]));
         }
     }
+    // Lockwell's passkeys keep a zero counter, so all of them can be exported.
+    for k in &item.passkeys {
+        creds.push(json!({
+            "type": "passkey",
+            "credentialId": k.credential_id,
+            "rpId": k.rp_id,
+            "username": k.user_name,
+            "userDisplayName": k.user_display_name,
+            "userHandle": k.user_handle,
+            "key": k.private_key,
+        }));
+    }
     if !item.notes.is_empty() {
         creds.push(json!({ "type": "note", "content": ef("string", &item.notes) }));
     }
@@ -232,7 +244,7 @@ fn add_custom(item: &mut Item, list: &Value) {
 fn import_item(it: &Value, vault_id: &str, collection: Option<&str>) -> Option<Item> {
     let creds = it.get("credentials").and_then(Value::as_array)?;
     let has = |t: &str| creds.iter().find(|c| c.get("type").and_then(Value::as_str) == Some(t));
-    let kind = if has("basic-auth").is_some() || has("totp").is_some() {
+    let kind = if has("basic-auth").is_some() || has("totp").is_some() || has("passkey").is_some() {
         ItemKind::Login
     } else if has("credit-card").is_some() {
         ItemKind::CreditCard
@@ -311,6 +323,17 @@ fn import_item(it: &Value, vault_id: &str, collection: Option<&str>) -> Option<I
                 set(&mut item, "country", &text(c, "country"));
                 set(&mut item, "phone", &text(c, "tel"));
             }
+            "passkey" => {
+                if let Some(k) = passkey_from(c, item.created) {
+                    if item.field_value("username").is_empty() {
+                        set(&mut item, "username", &k.user_name);
+                    }
+                    if item.urls().is_empty() {
+                        set(&mut item, "url", &format!("https://{}", k.rp_id));
+                    }
+                    item.passkeys.push(k);
+                }
+            }
             "note" => notes.push(text(c, "content")),
             "custom-fields" => add_custom(&mut item, c),
             _ => {}
@@ -334,7 +357,30 @@ fn import_item(it: &Value, vault_id: &str, collection: Option<&str>) -> Option<I
             }
         }
     }
-    Some(item)
+    let empty = item.notes.is_empty() && item.passkeys.is_empty() && item.fields.iter().all(|f| f.value.is_empty());
+    (!empty).then_some(item)
+}
+
+/// A CXF passkey, if it has everything needed and its key is a P-256 key
+/// Lockwell can sign with.
+fn passkey_from(c: &Value, created: u64) -> Option<crate::vault::Passkey> {
+    use p256::pkcs8::DecodePrivateKey;
+    let get = |k: &str| c.get(k).and_then(Value::as_str).unwrap_or("").trim_end_matches('=').to_string();
+    let (credential_id, rp_id, user_handle, private_key) = (get("credentialId"), get("rpId"), get("userHandle"), get("key"));
+    if credential_id.is_empty() || rp_id.is_empty() || user_handle.is_empty() {
+        return None;
+    }
+    let der = zeroize::Zeroizing::new(B64URL.decode(&private_key).ok()?);
+    p256::ecdsa::SigningKey::from_pkcs8_der(&der).ok()?;
+    let mut k = crate::vault::Passkey::default();
+    k.credential_id = credential_id;
+    k.rp_id = rp_id.to_ascii_lowercase();
+    k.user_handle = user_handle;
+    k.user_name = get("username");
+    k.user_display_name = get("userDisplayName");
+    k.private_key = private_key;
+    k.created = created;
+    Some(k)
 }
 
 fn urlencode(s: &str) -> String {
@@ -433,6 +479,29 @@ mod tests {
     }
 
     #[test]
+    fn passkeys_move_with_the_export_and_still_sign_in() {
+        let mut v = Vault::create(b"cxf test", KdfParams::MIN, &["Personal"]).unwrap();
+        let req = crate::passkey::CreateRequest {
+            rp_id: None,
+            rp_name: "Shop".into(),
+            user_id: B64URL.encode(b"u9"),
+            user_name: "sam".into(),
+            user_display_name: "Sam".into(),
+            challenge: B64URL.encode(b"c"),
+            algorithms: vec![-7],
+            exclude: vec![],
+        };
+        let (pk, _) = crate::passkey::create("https://shop.example", &req, []).unwrap();
+        add(&mut v, ItemKind::Login, "Shop", &[("username", "sam")]);
+        v.items[0].passkeys.push(pk.clone());
+        let doc = export(&v);
+        let back = import(serde_json::to_vec(&doc).unwrap().as_slice(), "v2").unwrap();
+        let k = &back.items[0].passkeys[0];
+        assert_eq!((k.credential_id.as_str(), k.rp_id.as_str(), k.user_handle.as_str()), (pk.credential_id.as_str(), "shop.example", pk.user_handle.as_str()));
+        assert!(crate::passkey::assert(k, "https://shop.example", None, &B64URL.encode(b"x")).is_ok());
+    }
+
+    #[test]
     fn other_files_are_refused_and_unknown_items_skipped() {
         assert!(import(b"name,password\nx,y", "v").is_err());
         assert!(import(br#"{"version":{"major":2,"minor":0},"accounts":[]}"#, "v").is_err());
@@ -440,6 +509,7 @@ mod tests {
             {"id":"AQ","title":"Only a passkey","credentials":[{"type":"passkey","credentialId":"AA","rpId":"example.com","username":"u","userDisplayName":"u","userHandle":"AA","key":"AA"}]},
             {"id":"Ag","title":"Login","credentials":[{"type":"basic-auth","username":{"fieldType":"string","value":"u"},"password":{"fieldType":"concealed-string","value":"p"}}],"scope":{"urls":["https://a.example","https://b.example"],"androidApps":[]}}]}]}"#;
         let r = import(doc, "v").unwrap();
+        // The passkey's key isn't a usable P-256 key, so nothing is left of that item.
         assert_eq!((r.items.len(), r.skipped), (1, 1));
         assert_eq!(r.items[0].urls(), ["https://a.example", "https://b.example"]);
     }
