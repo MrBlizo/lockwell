@@ -563,6 +563,10 @@ impl Vault {
         copy.updated = now;
         copy.history.clear();
         copy.trashed = 0;
+        // Attached files are sealed to the original item, and a passkey can
+        // only exist once: neither is copied.
+        copy.attachments.clear();
+        copy.passkeys.clear();
         let new = copy.id.clone();
         self.items.push(copy);
         Ok(new)

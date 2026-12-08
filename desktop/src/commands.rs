@@ -894,6 +894,9 @@ pub fn apply_item_input(v: &mut Vault, input: &mut ItemInput, t: u64) -> Res<Str
             item.updated = t;
             item.trashed = old.trashed;
             item.history = old.history.clone();
+            // Kept as they are: the editor doesn't change files or passkeys.
+            item.attachments = old.attachments.clone();
+            item.passkeys = old.passkeys.clone();
             if old_secret != new_secret {
                 item.password_changed = t;
                 if let Some(s) = old_secret {
@@ -1337,6 +1340,31 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn editing_keeps_files_and_passkeys_and_duplicates_leave_them_out() {
+        let mut v = vault();
+        let id = v.items[0].id.clone();
+        {
+            let item = v.item_mut(&id).unwrap();
+            item.attachments.push(lockwell_core::vault::Attachment { id: "f1".into(), name: "scan.pdf".into(), size: 3, added: 1 });
+            let mut pk = lockwell_core::vault::Passkey::default();
+            pk.credential_id = "AAEC".into();
+            pk.rp_id = "example.com".into();
+            item.passkeys.push(pk);
+        }
+        let mut inp = input_from(&v, &id, Some("new secret"));
+        inp.title = "Renamed".into();
+        apply_item_input(&mut v, &mut inp, 300).unwrap();
+        let i = v.item(&id).unwrap();
+        assert_eq!(i.title, "Renamed");
+        assert_eq!(i.attachments.len(), 1, "editing must not drop attached files");
+        assert_eq!(i.passkeys.len(), 1, "editing must not drop passkeys");
+        let vid = v.vaults[0].id.clone();
+        let copy = v.duplicate_item(&id, &vid, 400).unwrap();
+        let c = v.item(&copy).unwrap();
+        assert!(c.attachments.is_empty() && c.passkeys.is_empty());
     }
 
     #[test]

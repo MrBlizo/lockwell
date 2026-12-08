@@ -442,6 +442,7 @@ fn save(st: &AppState, origin: &str, username: &str, password: Zeroizing<String>
             trashed: 0,
             history: Vec::new(),
             attachments: Vec::new(),
+            passkeys: Vec::new(),
         };
         let id = v.add_item(item);
         Ok(Response::Saved { id, updated: false })
