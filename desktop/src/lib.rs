@@ -103,6 +103,9 @@ fn serve(app: AppHandle, mut conn: lockwell_winpipe::Connection) {
                     crate::bridge::Notice::VaultChanged => {
                         let _ = app.emit("vault-changed", ());
                     }
+                    crate::bridge::Notice::CopySecret(text) => {
+                        let _ = app.state::<AppState>().copy(&app, &text);
+                    }
                 };
                 crate::bridge::handle(&st, env, &notify)
             }

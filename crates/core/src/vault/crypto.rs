@@ -39,8 +39,12 @@ impl KdfParams {
     pub const DEFAULT: KdfParams = KdfParams { memory_kib: 64 * 1024, iterations: 3, parallelism: 4 };
     /// Lowest settings a vault file may ask for (stops a downgrade to trivial costs).
     pub const MIN: KdfParams = KdfParams { memory_kib: 8 * 1024, iterations: 1, parallelism: 1 };
-    /// Highest settings accepted (stops a crafted file from exhausting memory).
-    pub const MAX: KdfParams = KdfParams { memory_kib: 4 * 1024 * 1024, iterations: 64, parallelism: 16 };
+    /// Highest settings accepted. The header is only authenticated *after* the
+    /// key is derived, so these bounds are what stops a tampered vault or a
+    /// malicious backup file from making Lockwell allocate gigabytes or run for
+    /// minutes (security review, December 2026: was 4 GiB / 64 passes / 16 lanes).
+    /// Still 16× the default memory and 5× its passes.
+    pub const MAX: KdfParams = KdfParams { memory_kib: 1024 * 1024, iterations: 16, parallelism: 8 };
 
     /// The stronger of two settings, value by value (used to raise costs, never lower them).
     pub fn max_with(self, other: KdfParams) -> KdfParams {

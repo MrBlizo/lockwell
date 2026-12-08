@@ -42,6 +42,9 @@ pub struct PairRequestView {
 pub enum Notice {
     PairRequest(PairRequestView),
     VaultChanged,
+    /// Copy this to the clipboard the way the app does (kept out of clipboard
+    /// history and cloud clipboard, cleared after the set time).
+    CopySecret(Zeroizing<String>),
 }
 
 const PENDING_SECS: u64 = 180;
@@ -124,9 +127,11 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
                     }
                     r
                 }
-                Request::Generate => Response::Generated {
-                    password: generator::generate_password(&PasswordOptions::default()).to_string(),
-                },
+                Request::Generate => {
+                    let password = generator::generate_password(&PasswordOptions::default()).to_string();
+                    notify(Notice::CopySecret(Zeroizing::new(password.clone())));
+                    Response::Generated { password }
+                }
                 Request::Status | Request::Pair { .. } | Request::Launch => unreachable!(),
             }
         }
@@ -340,6 +345,7 @@ mod tests {
             notices.borrow_mut().push(match n {
                 Notice::PairRequest(p) => format!("pair:{}", p.id),
                 Notice::VaultChanged => "changed".into(),
+                Notice::CopySecret(_) => "copied".into(),
             })
         })
     }

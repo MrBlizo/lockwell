@@ -321,3 +321,33 @@ fn items_from_older_versions_still_load() {
     assert!(!item.is_trashed());
     assert!(item.history.is_empty());
 }
+
+#[test]
+fn debug_output_never_shows_secrets() {
+    let mut item = sample_item("v", "Bank", "hunter2-secret");
+    item.notes = "the safe code is 4417".into();
+    item.push_history("old-hunter-secret", 5);
+    let text = format!("{item:?} {:?}", item.fields);
+    assert!(!text.contains("hunter2-secret"), "{text}");
+    assert!(!text.contains("old-hunter-secret"));
+    assert!(!text.contains("4417"));
+    assert!(text.contains("chars hidden"));
+}
+
+#[test]
+fn tampered_kdf_cost_is_refused_before_any_work() {
+    // A crafted header asking for 4 GiB and 64 passes must be refused at once,
+    // not after allocating memory (that is what the upper bounds are for).
+    for p in [
+        KdfParams { memory_kib: 4 * 1024 * 1024, iterations: 3, parallelism: 4 },
+        KdfParams { memory_kib: 64 * 1024, iterations: 64, parallelism: 4 },
+        KdfParams { memory_kib: 64 * 1024, iterations: 3, parallelism: 16 },
+    ] {
+        assert!(p.validate().is_err(), "{p:?}");
+        let start = std::time::Instant::now();
+        assert!(crypto::derive_key(b"x", &[0u8; 16], &p).is_err());
+        assert!(start.elapsed() < std::time::Duration::from_millis(50));
+    }
+    assert!(KdfParams::DEFAULT.validate().is_ok());
+    assert!(KdfParams::MAX.validate().is_ok());
+}

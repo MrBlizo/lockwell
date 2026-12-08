@@ -114,16 +114,12 @@ async function poll() {
 }
 
 genBtn.addEventListener("click", async () => {
+  // Lockwell copies it (kept out of Windows clipboard history, cleared after 30 s).
   const r = await send({ cmd: "generate" });
   if (r?.type !== "generated") return;
-  const code = h("code", {}, r.password);
-  const copy = h("button", { class: "ghost", onclick: async () => {
-    await navigator.clipboard.writeText(r.password);
-    copy.textContent = "Copied";
-    setTimeout(() => navigator.clipboard.writeText("").catch(() => {}), 30_000);
-  } }, "Copy");
   view.querySelector(".gen")?.remove();
-  view.append(h("div", { class: "gen" }, code, copy));
+  view.querySelector(".gen-note")?.remove();
+  view.append(h("div", { class: "gen" }, h("code", {}, r.password)), h("p", { class: "msg gen-note" }, "Copied. Lockwell clears it from the clipboard shortly."));
 });
 
 render();

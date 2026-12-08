@@ -64,8 +64,9 @@ master password ──Argon2id(salt, m, t, p)──► key-encryption key (KEK, 
   are deterministic, so the same challenge gives the same key.
 * **Every save** re-seals every item and the manifest with fresh random nonces.
 * **KDF parameters live in the header**, so they can be raised later without a format change.
-  Accepted range: memory 8 MiB–4 GiB, passes 1–64, lanes 1–16 (the upper bound stops a crafted
-  file from exhausting memory).
+  Accepted range: memory 8 MiB–1 GiB, passes 1–16, lanes 1–8. The header is only authenticated
+  after the key is derived, so the upper bound is what stops a tampered vault or a malicious
+  backup file from making Lockwell allocate gigabytes or run for minutes.
 
 ## 3. Vault file format (version 1)
 
@@ -122,6 +123,8 @@ item → its inner id matches. Any failure stops before anything is shown.
 
 ## 4. Memory, disk and clipboard
 
+* Items, fields and earlier passwords print as `<hidden>` in debug output, so a `{:?}` in a log
+  line, error or panic message can't reveal a secret.
 * Keys are `SecretBox` values; derived keys, plaintext buffers and the master password are
   `Zeroizing` and wiped when dropped. Items, fields and vault names wipe themselves on drop.
   Locking (button, Ctrl+L, idle, Windows lock/sleep, minimise, closing the app) drops the
@@ -178,7 +181,8 @@ locked, no fill for the wrong site, save-or-update with history.
 * **Autofill trusts the browser's idea of the page.** A compromised browser could ask for any
   site's logins. Filling only happens after a click (or Ctrl+Shift+L), never on page load, and only
   in the top frame, so invisible iframes can't trigger it.
-* **Not independently audited.**
+* **Not independently audited.** See [SECURITY-REVIEW.md](SECURITY-REVIEW.md) for the tests that
+  have been run, and how to repeat them.
 
 ## 7. Browser bridge
 
