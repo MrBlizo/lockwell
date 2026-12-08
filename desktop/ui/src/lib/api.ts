@@ -89,6 +89,14 @@ export interface ItemView {
   trashed: number;
   history: { index: number; replaced: number }[];
   icon_host: string | null;
+  attachments: AttachmentView[];
+}
+
+export interface AttachmentView {
+  id: string;
+  name: string;
+  size: number;
+  added: number;
 }
 
 export interface FieldInput {
@@ -240,6 +248,9 @@ export const api = {
   vaultLocation: () => invoke<{ folder: string; default_folder: string; custom: boolean }>("vault_location"),
   moveVault: (folder: string | null, useExisting = false) => invoke<{ switched: boolean }>("move_vault", { folder, useExisting }),
   resetVaultLocation: () => invoke<void>("reset_vault_location"),
+  attachmentAdd: (itemId: string, path: string) => invoke<AttachmentView[]>("attachment_add", { itemId, path }),
+  attachmentSave: (itemId: string, attachmentId: string, dest: string) => invoke<void>("attachment_save", { itemId, attachmentId, dest }),
+  attachmentDelete: (itemId: string, attachmentId: string) => invoke<AttachmentView[]>("attachment_delete", { itemId, attachmentId }),
   siteIconsCached: (hosts: string[]) => invoke<Record<string, string>>("site_icons_cached", { hosts }),
   siteIconsFetch: (hosts: string[]) => invoke<Record<string, string>>("site_icons_fetch", { hosts }),
 

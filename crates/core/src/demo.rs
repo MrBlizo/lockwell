@@ -26,6 +26,7 @@ fn item(vault: &str, kind: ItemKind, title: &str, fav: bool, tags: &[&str], note
         password_changed: t,
         trashed: 0,
         history: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 

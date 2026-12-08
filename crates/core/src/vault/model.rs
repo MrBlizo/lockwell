@@ -100,7 +100,23 @@ pub struct Item {
     /// Earlier values of the main secret, newest first (at most [`HISTORY_KEPT`]).
     #[serde(default)]
     pub history: Vec<HistoryEntry>,
+    /// Files attached to the item. Their contents are stored encrypted next to
+    /// the vault (see [`crate::vault::Vault::seal_attachment`]).
+    #[serde(default)]
+    pub attachments: Vec<Attachment>,
 }
+
+/// A file attached to an item (its name and size; the contents are separate).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, Zeroize, ZeroizeOnDrop, PartialEq, Eq)]
+pub struct Attachment {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub added: u64,
+}
+
+/// Largest file that can be attached (bytes).
+pub const MAX_ATTACHMENT: u64 = 25 * 1024 * 1024;
 
 impl Item {
     pub fn field(&self, key: &str) -> Option<&Field> {

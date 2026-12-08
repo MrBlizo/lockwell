@@ -194,6 +194,7 @@ impl AppState {
         store::save_vault(&path, &self.dir, &bytes).map_err(|e| format!("Couldn't save the vault: {e}"))?;
         *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&path);
         *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = Some(v.sync_base());
+        crate::attachments::collect_garbage(&self.vault_dir(), &v.attachment_ids());
         Ok(())
     }
 
@@ -331,6 +332,7 @@ pub struct ItemView {
     trashed: u64,
     history: Vec<HistoryView>,
     icon_host: Option<String>,
+    attachments: Vec<crate::attachments::AttachmentView>,
 }
 
 /// An earlier value, without the value itself.
@@ -367,6 +369,7 @@ fn item_view(i: &Item) -> ItemView {
         trashed: i.trashed,
         history: i.history.iter().enumerate().map(|(index, h)| HistoryView { index, replaced: h.replaced }).collect(),
         icon_host: i.urls().iter().find_map(|u| siteicon::icon_host(u)),
+        attachments: i.attachments.iter().map(crate::attachments::view).collect(),
     }
 }
 
@@ -1357,6 +1360,7 @@ pub fn relocate_vault(state: &AppState, folder: Option<&str>, use_existing: bool
         lockwell_core::vault::parse_file(&bytes)
             .map_err(|e| format!("There's a file named {} in that folder, but it isn't a vault Lockwell can read ({e}).", store::VAULT_FILE))?;
         if state.with_vault_ro(|v| v.same_vault_as(&bytes)).unwrap_or(false) {
+            crate::attachments::copy_folder(&state.vault_dir(), &target_dir).map_err(|e| format!("Couldn't copy the attachments: {e}"))?;
             state.with_vault(false, |v| v.sync_from(&bytes, None).map(|_| ()).map_err(err))?;
             set_folder(setting);
             *state.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&target);
@@ -1371,6 +1375,7 @@ pub fn relocate_vault(state: &AppState, folder: Option<&str>, use_existing: bool
     }
 
     // Nothing there yet: write the vault, check it reads back, then switch.
+    crate::attachments::copy_folder(&state.vault_dir(), &target_dir).map_err(|e| format!("Couldn't copy the attachments: {e}"))?;
     let bytes = state.with_vault(false, |v| v.to_bytes().map_err(err))?;
     store::write_atomic(&target, &bytes).map_err(|e| format!("Couldn't write the vault to that folder: {e}"))?;
     let back = std::fs::read(&target).map_err(|e| format!("Couldn't read the moved vault back: {e}"))?;

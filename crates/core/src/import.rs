@@ -166,6 +166,7 @@ pub fn parse_csv(data: &[u8], source: CsvSource, vault_id: &str) -> Result<(Vec<
             password_changed: changed,
             trashed: 0,
             history: Vec::new(),
+            attachments: Vec::new(),
         });
     }
     Ok((items, skipped, source))

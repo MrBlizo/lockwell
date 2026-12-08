@@ -437,6 +437,33 @@ impl Vault {
         Ok(out)
     }
 
+    /// Encrypt an attachment's contents under the vault key, bound to the vault,
+    /// the item and the attachment, so a file can't be swapped onto another item.
+    /// The result is the nonce followed by the ciphertext.
+    pub fn seal_attachment(&self, item_id: &str, attachment_id: &str, data: &[u8]) -> Result<Vec<u8>, VaultError> {
+        let sealed = crypto::seal(&self.vault_key, data, &attachment_aad(&self.header.vault_uuid, item_id, attachment_id))?;
+        let mut out = Vec::with_capacity(NONCE_LEN + sealed.ciphertext.len());
+        out.extend_from_slice(&sealed.nonce);
+        out.extend_from_slice(&sealed.ciphertext);
+        Ok(out)
+    }
+
+    pub fn open_attachment(&self, item_id: &str, attachment_id: &str, bytes: &[u8]) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        if bytes.len() < NONCE_LEN {
+            return Err(VaultError::Tampered("attachment".into()));
+        }
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&bytes[..NONCE_LEN]);
+        let sealed = Sealed { nonce, ciphertext: bytes[NONCE_LEN..].to_vec() };
+        crypto::open(&self.vault_key, &sealed, &attachment_aad(&self.header.vault_uuid, item_id, attachment_id))
+            .map_err(|_| VaultError::Tampered("attachment".into()))
+    }
+
+    /// Every attachment id any item (trash included) still uses.
+    pub fn attachment_ids(&self) -> std::collections::HashSet<String> {
+        self.items.iter().flat_map(|i| i.attachments.iter().map(|a| a.id.clone())).collect()
+    }
+
     /// Decrypt what [`Vault::seal_side_data`] made. `None` when it was made for
     /// another vault or purpose, under an older vault key, or was changed.
     pub fn open_side_data(&self, purpose: &str, bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
@@ -586,6 +613,10 @@ impl Vault {
         }
         added
     }
+}
+
+fn attachment_aad(vault_uuid: &str, item_id: &str, attachment_id: &str) -> Vec<u8> {
+    aad("lockwell/attachment/v1", &[vault_uuid.as_bytes(), item_id.as_bytes(), attachment_id.as_bytes()])
 }
 
 fn side_data_aad(vault_uuid: &str, purpose: &str) -> Vec<u8> {

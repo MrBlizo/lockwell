@@ -29,6 +29,7 @@ fn sample_item(vault_id: &str, title: &str, password: &str) -> Item {
         password_changed: 0,
         trashed: 0,
         history: Vec::new(),
+        attachments: Vec::new(),
     }
 }
 
@@ -388,4 +389,19 @@ fn strengthening_the_kdf_keeps_password_and_key() {
     assert_eq!(back.kdf_params(), stronger);
     // The vault key didn't change, so Windows Hello's wrapped key still opens it.
     assert!(Vault::open_with_unlock_key(&bytes, &[7u8; 32], &quick).is_ok());
+}
+
+#[test]
+fn attachments_are_bound_to_vault_item_and_id() {
+    let v = sample_vault();
+    let sealed = v.seal_attachment("item1", "att1", b"recovery codes").unwrap();
+    assert!(!sealed.windows(8).any(|w| w == b"recovery"));
+    assert_eq!(v.open_attachment("item1", "att1", &sealed).unwrap().as_slice(), b"recovery codes");
+    assert!(v.open_attachment("item2", "att1", &sealed).is_err(), "moved to another item");
+    assert!(v.open_attachment("item1", "att2", &sealed).is_err(), "renamed");
+    assert!(sample_vault().open_attachment("item1", "att1", &sealed).is_err(), "another vault");
+    let mut bad = sealed.clone();
+    bad[30] ^= 1;
+    assert!(v.open_attachment("item1", "att1", &bad).is_err());
+    assert!(v.open_attachment("item1", "att1", &sealed[..5]).is_err());
 }

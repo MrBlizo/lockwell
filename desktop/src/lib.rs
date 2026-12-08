@@ -5,6 +5,7 @@
 
 pub mod bridge;
 pub mod browsers;
+pub mod attachments;
 pub mod commands;
 pub mod guard;
 pub mod hello;
@@ -182,6 +183,9 @@ pub fn run() {
             commands::reset_vault_location,
             commands::site_icons_cached,
             commands::site_icons_fetch,
+            attachments::attachment_add,
+            attachments::attachment_save,
+            attachments::attachment_delete,
             quick::quick_hide,
             quick::quick_open_main,
             quick::quick_copy,
