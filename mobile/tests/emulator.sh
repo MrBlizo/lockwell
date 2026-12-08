@@ -59,8 +59,14 @@ tap() {
 type_text() {
   adb shell input text "$1"
   sleep 0.5
-  adb shell input keyevent 111 # close the keyboard so the next field is visible
-  sleep 1
+  hide_keyboard
+}
+# Back closes the keyboard; only press it when the keyboard is open.
+hide_keyboard() {
+  if adb shell dumpsys input_method | grep -q "mInputShown=true"; then
+    adb shell input keyevent 4
+    sleep 1
+  fi
 }
 
 adb install -r "$APK" || fail "install"
@@ -74,8 +80,6 @@ tap "Master password"
 type_text "$PW"
 tap "Type it again"
 type_text "$PW"
-adb shell input keyevent 111 # hide the keyboard
-sleep 1
 tap "I understand"
 tap "Create vault"
 wait_for "Your vault is empty" 60
@@ -91,8 +95,6 @@ tap "Username"
 type_text "sam@example.com"
 tap "Password"
 type_text "S3cretPass"
-adb shell input keyevent 111
-sleep 1
 tap "Save"
 wait_for "sam@example.com"
 echo "ok"
