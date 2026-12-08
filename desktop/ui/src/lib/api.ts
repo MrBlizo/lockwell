@@ -24,6 +24,7 @@ export interface Settings {
   auto_update: boolean;
   generator: GeneratorPrefs;
   hide_from_capture: boolean;
+  vault_folder: string;
   paired_browsers: PairedBrowser[];
 }
 
@@ -34,7 +35,7 @@ export interface UpdateInfo {
 }
 
 export interface Status {
-  state: "setup" | "locked" | "unlocked";
+  state: "setup" | "locked" | "unlocked" | "missing";
   demo: boolean;
   settings: Settings;
   location: string;
@@ -235,6 +236,9 @@ export const api = {
   updateStatus: () => invoke<{ version: string; enabled: boolean }>("update_status"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
   updateInstall: () => invoke<void>("update_install"),
+  vaultLocation: () => invoke<{ folder: string; default_folder: string; custom: boolean }>("vault_location"),
+  moveVault: (folder: string | null, useExisting = false) => invoke<{ switched: boolean }>("move_vault", { folder, useExisting }),
+  resetVaultLocation: () => invoke<void>("reset_vault_location"),
   siteIconsCached: (hosts: string[]) => invoke<Record<string, string>>("site_icons_cached", { hosts }),
   siteIconsFetch: (hosts: string[]) => invoke<Record<string, string>>("site_icons_fetch", { hosts }),
 

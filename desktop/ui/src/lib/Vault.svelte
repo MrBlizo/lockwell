@@ -410,7 +410,7 @@
           onOpen={(id) => { page = "items"; filter = { type: "all" }; query = ""; selectedId = id; }}
           onSettings={() => (page = "settings")} />
       {:else}
-        <SettingsPage {settings} {vaults} {location} {demo} {onSettings} onChanged={load} {onRefresh} />
+        <SettingsPage {settings} {vaults} {location} {demo} {onSettings} onChanged={load} {onRefresh} {onLocked} />
       {/if}
     </section>
   {/if}

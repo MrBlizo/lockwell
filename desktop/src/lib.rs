@@ -175,6 +175,9 @@ pub fn run() {
             commands::browser_revoke,
             commands::pair_decide,
             commands::pending_pairs,
+            commands::vault_location,
+            commands::move_vault,
+            commands::reset_vault_location,
             commands::site_icons_cached,
             commands::site_icons_fetch,
             updates::update_status,
@@ -248,6 +251,7 @@ pub fn run() {
                     }
                 });
                 start_bridge(handle.clone());
+                start_sync(handle.clone());
                 // Look for a new version on GitHub, a few seconds after start.
                 if updates::enabled() && handle.state::<AppState>().settings().auto_update {
                     let h5 = handle.clone();
@@ -308,4 +312,23 @@ pub fn apply_capture_protection(app: &AppHandle, hide: bool) {
     for w in app.webview_windows().values() {
         let _ = w.set_content_protected(hide);
     }
+}
+
+/// Every few seconds while unlocked, pick up changes another computer made to
+/// the vault file (a vault in a OneDrive folder) and merge them in.
+fn start_sync(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("lockwell-sync".into())
+        .spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let st = app.state::<AppState>();
+            match st.sync_now() {
+                commands::SyncOutcome::Changed => {
+                    let _ = tauri::Emitter::emit(&app, "vault-changed", ());
+                }
+                commands::SyncOutcome::KeyChanged => commands::lock_and_notify(&app, "changed-elsewhere"),
+                commands::SyncOutcome::Nothing => {}
+            }
+        })
+        .expect("start the sync thread");
 }

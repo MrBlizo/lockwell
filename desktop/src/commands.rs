@@ -13,6 +13,7 @@ use lockwell_core::generator::{self, PassphraseOptions, PasswordOptions};
 use lockwell_core::health;
 use lockwell_core::import::{self, CsvSource, ImportResult};
 use lockwell_core::siteicon::{self, IconCache};
+use lockwell_core::vault::sync::SyncBase;
 use lockwell_core::totp;
 use lockwell_core::vault::*;
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,20 @@ pub struct AppState {
     pub bridge_error: Mutex<Option<String>>,
     /// Website icons, read from their encrypted cache once unlocked.
     pub icons: Mutex<Option<IconCache>>,
+    /// The vault as this computer last read or wrote it (for merging changes
+    /// made on other computers), and the file's size and time at that moment.
+    sync_base: Mutex<Option<SyncBase>>,
+    disk_stamp: Mutex<Option<(u64, u128)>>,
+}
+
+/// What a sync check found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SyncOutcome {
+    Nothing,
+    /// Items changed: refresh the window.
+    Changed,
+    /// The master password was changed on another computer: lock.
+    KeyChanged,
 }
 
 impl AppState {
@@ -57,11 +72,95 @@ impl AppState {
             pending_pairs: Mutex::new(Vec::new()),
             bridge_error: Mutex::new(None),
             icons: Mutex::new(None),
+            sync_base: Mutex::new(None),
+            disk_stamp: Mutex::new(None),
+        }
+    }
+
+    /// The folder the vault file is in.
+    pub fn vault_dir(&self) -> PathBuf {
+        let folder = self.settings().vault_folder;
+        if folder.trim().is_empty() {
+            self.dir.clone()
+        } else {
+            PathBuf::from(folder)
         }
     }
 
     pub fn vault_file(&self) -> PathBuf {
-        store::vault_path(&self.dir)
+        store::vault_path(&self.vault_dir())
+    }
+
+    /// Hold a vault that was just read from disk (unlocked or created).
+    pub fn set_unlocked(&self, v: Vault) {
+        *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = Some(v.sync_base());
+        *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&self.vault_file());
+        *self.lock_vault() = Some(v);
+    }
+
+    fn disk_changed(&self, path: &Path) -> bool {
+        let now = store::stamp(path);
+        now.is_some() && now != *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Look for changes another computer made to the vault file (and for
+    /// conflict copies a sync service left next to it) and merge them in.
+    pub fn sync_now(&self) -> SyncOutcome {
+        if self.demo || !self.is_unlocked() {
+            return SyncOutcome::Nothing;
+        }
+        let path = self.vault_file();
+        let mut guard = self.lock_vault();
+        let Some(v) = guard.as_mut() else { return SyncOutcome::Nothing };
+        let mut changed = false;
+        let mut write = false;
+        if self.disk_changed(&path) {
+            let Ok(bytes) = std::fs::read(&path) else { return SyncOutcome::Nothing };
+            let base = self.sync_base.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            match v.sync_from(&bytes, base.as_ref()) {
+                Ok(r) => {
+                    changed |= r.changed_here;
+                    write |= r.needs_write;
+                    *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&path);
+                    if !r.needs_write {
+                        *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = Some(v.sync_base());
+                    }
+                }
+                Err(VaultError::KeyChanged) => return SyncOutcome::KeyChanged,
+                // Half-written by the sync service, or replaced: try again later.
+                Err(_) => return SyncOutcome::Nothing,
+            }
+        }
+        // Conflict copies, such as "vault-LAPTOP.lockwell" from OneDrive.
+        let stem = store::VAULT_FILE.trim_end_matches(".lockwell");
+        if let Ok(entries) = std::fs::read_dir(self.vault_dir()) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_string();
+                let copy = name != store::VAULT_FILE
+                    && name.ends_with(".lockwell")
+                    && (name.starts_with(&format!("{stem}-")) || name.starts_with(&format!("{stem} (")));
+                if !copy {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(e.path()) else { continue };
+                if !v.same_vault_as(&bytes) {
+                    continue;
+                }
+                if let Ok(r) = v.sync_from(&bytes, None) {
+                    changed |= r.changed_here;
+                    write = true;
+                    let _ = std::fs::rename(e.path(), e.path().with_file_name(format!("{name}.merged")));
+                }
+            }
+        }
+        if write {
+            let _ = self.persist(v);
+        }
+        if changed {
+            SyncOutcome::Changed
+        } else {
+            SyncOutcome::Nothing
+        }
     }
 
     fn lock_vault(&self) -> MutexGuard<'_, Option<Vault>> {
@@ -89,8 +188,33 @@ impl AppState {
             return Ok(());
         }
         v.purge_expired_trash(now());
+        self.merge_disk(v)?;
+        let path = self.vault_file();
         let bytes = v.to_bytes().map_err(err)?;
-        store::save_vault(&self.dir, &bytes).map_err(|e| format!("Couldn't save the vault: {e}"))
+        store::save_vault(&path, &self.dir, &bytes).map_err(|e| format!("Couldn't save the vault: {e}"))?;
+        *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&path);
+        *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = Some(v.sync_base());
+        Ok(())
+    }
+
+    /// If another computer changed the vault file since we last read it (a
+    /// synced folder), fold its changes into `v` first, so nothing of theirs is lost.
+    fn merge_disk(&self, v: &mut Vault) -> Res<()> {
+        let path = self.vault_file();
+        if self.disk_changed(&path) {
+            let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read the vault file: {e}"))?;
+            let base = self.sync_base.lock().unwrap_or_else(|p| p.into_inner()).clone();
+            match v.sync_from(&bytes, base.as_ref()) {
+                Ok(_) => {}
+                Err(VaultError::KeyChanged) => return Err(VaultError::KeyChanged.to_string()),
+                Err(VaultError::Invalid(_)) => {
+                    return Err("The vault file in the vault folder was replaced by a different vault, so Lockwell didn't overwrite it. Check Settings → Vault location.".into())
+                }
+                Err(_) => return Err("The vault file is being changed by another program (a sync service?). Try again in a moment.".into()),
+            }
+            *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&path);
+        }
+        Ok(())
     }
 
     /// Run `f` on the unlocked vault, then save if it returns `save = true`.
@@ -116,6 +240,8 @@ impl AppState {
     pub fn lock_now(&self) -> bool {
         let was = self.lock_vault().take().is_some();
         *self.icons.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = None;
         if let Some(seq) = self.clip_seq.lock().unwrap_or_else(|p| p.into_inner()).take() {
             platform::clear_clipboard_if(self.hwnd.load(Ordering::Relaxed), seq);
         }
@@ -268,11 +394,13 @@ fn summary(i: &Item) -> ItemSummary {
 pub async fn status(state: State<'_, AppState>) -> Res<Status> {
     let unlocked = state.is_unlocked();
     let exists = state.vault_file().exists();
+    let custom = !state.settings().vault_folder.trim().is_empty();
     Ok(Status {
-        state: if unlocked { "unlocked" } else if exists { "locked" } else { "setup" },
+        // A vault folder that's gone (an unplugged drive, OneDrive signed out) is not a first run.
+        state: if unlocked { "unlocked" } else if exists { "locked" } else if custom { "missing" } else { "setup" },
         demo: state.demo,
         settings: state.settings(),
-        location: state.dir.display().to_string(),
+        location: state.vault_dir().display().to_string(),
         quick_unlock: !state.demo && QuickUnlock::load(&state.dir).is_some(),
     })
 }
@@ -294,7 +422,7 @@ pub async fn create_account(state: State<'_, AppState>, password: String) -> Res
     }
     let mut v = Vault::create(password.as_bytes(), KdfParams::default(), &["Personal", "Work"]).map_err(err)?;
     state.persist(&mut v)?;
-    *state.lock_vault() = Some(v);
+    state.set_unlocked(v);
     Ok(())
 }
 
@@ -317,7 +445,7 @@ pub async fn unlock(state: State<'_, AppState>, password: String) -> Res<()> {
     };
     crate::guard::succeeded(&state.dir);
     let weaker = v.kdf_params() != v.kdf_params().max_with(KdfParams::default());
-    *state.lock_vault() = Some(v);
+    state.set_unlocked(v);
     // Vaults made before 1.3 used lighter key derivation: re-protect the vault
     // key with today's settings now that we have the password. Same password,
     // same vault key; if this fails the vault simply stays as it was.
@@ -348,6 +476,8 @@ pub async fn change_master_password(state: State<'_, AppState>, current: String,
     state.with_vault(true, |v| {
         let params = v.kdf_params().max_with(KdfParams::default());
         crate::guard::check(&state.dir)?;
+        // Take in other computers' changes while this vault key can still read them.
+        state.merge_disk(v)?;
         v.change_password(current.as_bytes(), new.as_bytes(), Some(params)).map_err(|e| match e {
             VaultError::WrongPasswordOrTamperedHeader => {
                 let wait = crate::guard::failed(&state.dir);
@@ -425,7 +555,7 @@ pub async fn unlock_with_hello(state: State<'_, AppState>) -> Res<()> {
     let bytes = Zeroizing::new(std::fs::read(state.vault_file()).map_err(|e| VaultError::Io(e.to_string()).to_string())?);
     match Vault::open_with_unlock_key(&bytes, &kek, &q.wrapped) {
         Ok(v) => {
-            *state.lock_vault() = Some(v);
+            state.set_unlocked(v);
             Ok(())
         }
         Err(VaultError::Invalid(m)) => {
@@ -925,8 +1055,9 @@ pub async fn get_settings(state: State<'_, AppState>) -> Res<Settings> {
 #[tauri::command]
 pub async fn set_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Res<Settings> {
     let mut s = settings.sanitized();
-    // Paired browsers are only changed by pairing and revoking.
+    // Paired browsers are only changed by pairing and revoking, the vault folder by moving the vault.
     s.paired_browsers = state.settings().paired_browsers;
+    s.vault_folder = state.settings().vault_folder;
     if !state.demo {
         s.save(&state.dir).map_err(|e| format!("Couldn't save settings: {e}"))?;
     }
@@ -1143,4 +1274,299 @@ pub async fn site_icons_fetch(state: State<'_, AppState>, hosts: Vec<String>) ->
     })?;
     state.with_vault_ro(|v| crate::icons::save(&state.dir, v, &cache))??;
     Ok(found)
+}
+
+// ------------------------------------------------------------------ vault location (OneDrive)
+
+#[derive(Serialize)]
+pub struct VaultLocation {
+    /// The folder the vault file is in.
+    folder: String,
+    /// This computer's own Lockwell folder (the default).
+    default_folder: String,
+    custom: bool,
+}
+
+#[tauri::command]
+pub async fn vault_location(state: State<'_, AppState>) -> Res<VaultLocation> {
+    Ok(VaultLocation {
+        folder: state.vault_dir().display().to_string(),
+        default_folder: state.dir.display().to_string(),
+        custom: !state.settings().vault_folder.trim().is_empty(),
+    })
+}
+
+#[derive(Serialize)]
+pub struct MoveResult {
+    /// Lockwell switched to a different vault that was already in the folder
+    /// and locked itself: unlock with that vault's master password.
+    switched: bool,
+}
+
+/// Move the vault file to `folder` (or back to this computer's Lockwell folder
+/// when `None`). If the folder already holds this same vault (it was moved
+/// there on another computer), the two are merged. If it holds a different
+/// vault, Lockwell refuses unless `use_existing`, in which case it switches to
+/// that vault and locks; this computer's vault is left where it was.
+/// What moving the vault did (before anything that needs the window).
+#[derive(Debug, PartialEq, Eq)]
+pub enum Moved {
+    /// Nothing to do: the vault is already there.
+    Same,
+    /// The vault was written to the folder.
+    Moved,
+    /// The folder already had this vault (moved there on another computer): merged.
+    Merged,
+    /// The folder has a different vault; with `use_existing` the setting now points at it.
+    Other { switched: bool },
+}
+
+pub fn relocate_vault(state: &AppState, folder: Option<&str>, use_existing: bool) -> Res<Moved> {
+    let target_dir = match folder.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(f) => {
+            let p = PathBuf::from(f);
+            if !p.is_absolute() || !p.is_dir() {
+                return Err("Choose an existing folder.".into());
+            }
+            p
+        }
+        None => state.dir.clone(),
+    };
+    if same_dir(&target_dir, &state.vault_dir()) {
+        return Ok(Moved::Same);
+    }
+    let target = store::vault_path(&target_dir);
+    let setting = if same_dir(&target_dir, &state.dir) { String::new() } else { target_dir.display().to_string() };
+    let set_folder = |value: String| {
+        let mut s = state.settings();
+        s.vault_folder = value;
+        state.replace_settings(s, true);
+    };
+    let current = state.vault_file();
+
+    if target.exists() {
+        let bytes = std::fs::read(&target).map_err(|e| format!("Couldn't read the vault in that folder: {e}"))?;
+        lockwell_core::vault::parse_file(&bytes)
+            .map_err(|e| format!("There's a file named {} in that folder, but it isn't a vault Lockwell can read ({e}).", store::VAULT_FILE))?;
+        if state.with_vault_ro(|v| v.same_vault_as(&bytes)).unwrap_or(false) {
+            state.with_vault(false, |v| v.sync_from(&bytes, None).map(|_| ()).map_err(err))?;
+            set_folder(setting);
+            *state.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&target);
+            state.with_vault(true, |_| Ok(()))?;
+            retire(&current);
+            return Ok(Moved::Merged);
+        }
+        if use_existing {
+            set_folder(setting);
+        }
+        return Ok(Moved::Other { switched: use_existing });
+    }
+
+    // Nothing there yet: write the vault, check it reads back, then switch.
+    let bytes = state.with_vault(false, |v| v.to_bytes().map_err(err))?;
+    store::write_atomic(&target, &bytes).map_err(|e| format!("Couldn't write the vault to that folder: {e}"))?;
+    let back = std::fs::read(&target).map_err(|e| format!("Couldn't read the moved vault back: {e}"))?;
+    if back != bytes {
+        let _ = std::fs::remove_file(&target);
+        return Err("The moved vault didn't read back correctly, so Lockwell kept it where it was.".into());
+    }
+    set_folder(setting);
+    *state.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = store::stamp(&target);
+    state.with_vault_ro(|v| *state.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = Some(v.sync_base()))?;
+    retire(&current);
+    Ok(Moved::Moved)
+}
+
+/// Move the vault file to `folder` (or back to this computer's Lockwell folder
+/// when `None`). If the folder already holds this same vault (it was moved
+/// there on another computer), the two are merged. If it holds a different
+/// vault, Lockwell refuses unless `use_existing`, in which case it switches to
+/// that vault and locks; this computer's vault is left where it was.
+#[tauri::command]
+pub async fn move_vault(app: AppHandle, state: State<'_, AppState>, folder: Option<String>, use_existing: bool) -> Res<MoveResult> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    if !use_existing && !state.is_unlocked() {
+        return Err(VaultError::Locked.to_string());
+    }
+    match relocate_vault(&state, folder.as_deref(), use_existing)? {
+        Moved::Same | Moved::Moved => Ok(MoveResult { switched: false }),
+        Moved::Merged => {
+            let _ = app.emit("vault-changed", ());
+            Ok(MoveResult { switched: false })
+        }
+        Moved::Other { switched: false } => Err("EXISTS".into()),
+        Moved::Other { switched: true } => {
+            // A different vault: lock, and forget Windows Hello (it opens this computer's vault).
+            lock_and_notify(&app, "switched");
+            if let Some(q) = QuickUnlock::load(&state.dir) {
+                let name = q.credential.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || hello::delete(&name)).await;
+            }
+            QuickUnlock::remove(&state.dir);
+            Ok(MoveResult { switched: true })
+        }
+    }
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+/// Keep the vault's old file, renamed so it is no longer used (a safety copy).
+fn retire(old: &Path) {
+    if old.exists() {
+        let to = old.with_file_name(format!("{}.moved-{}", store::VAULT_FILE, now()));
+        let _ = std::fs::rename(old, to);
+    }
+}
+
+/// Go back to this computer's own Lockwell folder without touching any file
+/// (for when the chosen vault folder is gone).
+#[tauri::command]
+pub async fn reset_vault_location(state: State<'_, AppState>) -> Res<()> {
+    if state.is_unlocked() {
+        return Err("Lock Lockwell first.".into());
+    }
+    let mut s = state.settings();
+    s.vault_folder = String::new();
+    state.replace_settings(s, true);
+    Ok(())
+}
+
+#[cfg(test)]
+mod sync_tests {
+    use super::*;
+    use lockwell_core::vault::{template, Item};
+
+    const PW: &[u8] = b"sync test password";
+
+    fn add(v: &mut Vault, title: &str) {
+        let mut item = Item::default();
+        item.vault_id = v.vaults[0].id.clone();
+        item.title = title.into();
+        item.fields = template(ItemKind::Login);
+        v.add_item(item);
+    }
+
+    fn titles(st: &AppState) -> Vec<String> {
+        let mut t = st.with_vault_ro(|v| v.items.iter().map(|i| i.title.clone()).collect::<Vec<_>>()).unwrap();
+        t.sort();
+        t
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("lockwell-{name}-{}", new_id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Two computers sharing a vault folder: changes on one appear on the other, and
+    /// a save on one never drops what the other wrote meanwhile.
+    #[test]
+    fn two_computers_share_a_folder() {
+        let shared = temp_dir("shared");
+        let pc1 = AppState::new(temp_dir("pc1"), false);
+        let pc2 = AppState::new(temp_dir("pc2"), false);
+        for pc in [&pc1, &pc2] {
+            let mut s = pc.settings();
+            s.vault_folder = shared.display().to_string();
+            pc.replace_settings(s, false);
+        }
+        // PC 1 creates the vault in the shared folder.
+        let mut v = Vault::create(PW, KdfParams::MIN, &["Personal"]).unwrap();
+        add(&mut v, "Mail");
+        pc1.persist(&mut v).unwrap();
+        pc1.set_unlocked(v);
+        // PC 2 opens it.
+        let bytes = std::fs::read(pc2.vault_file()).unwrap();
+        pc2.set_unlocked(Vault::open(&bytes, PW).unwrap());
+        assert_eq!(titles(&pc2), ["Mail"]);
+        // Both add an item; PC 2 saves after PC 1 without having synced.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        pc1.with_vault(true, |v| {
+            add(v, "Bank");
+            Ok(())
+        })
+        .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        pc2.with_vault(true, |v| {
+            add(v, "Shop");
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(titles(&pc2), ["Bank", "Mail", "Shop"], "PC 2's save merged PC 1's item first");
+        // PC 1 picks up PC 2's change in its background check.
+        assert_eq!(pc1.sync_now(), SyncOutcome::Changed);
+        assert_eq!(titles(&pc1), ["Bank", "Mail", "Shop"]);
+        assert_eq!(pc1.sync_now(), SyncOutcome::Nothing);
+        // A conflict copy from the sync service is merged and set aside.
+        let mut copy = Vault::open(&std::fs::read(pc1.vault_file()).unwrap(), PW).unwrap();
+        add(&mut copy, "From the conflict copy");
+        std::fs::write(shared.join("vault-LAPTOP.lockwell"), copy.to_bytes().unwrap()).unwrap();
+        assert_eq!(pc1.sync_now(), SyncOutcome::Changed);
+        assert!(titles(&pc1).contains(&"From the conflict copy".to_string()));
+        assert!(!shared.join("vault-LAPTOP.lockwell").exists());
+        assert!(shared.join("vault-LAPTOP.lockwell.merged").exists());
+        // The master password changed on PC 2: PC 1 notices and must unlock again.
+        // (As change_master_password does: merge first, then change.)
+        pc2.with_vault(true, |v| {
+            pc2.merge_disk(v)?;
+            v.change_password(PW, b"new master password", Some(KdfParams::MIN)).map_err(err)
+        })
+        .unwrap();
+        assert_eq!(pc1.sync_now(), SyncOutcome::KeyChanged);
+        let saved = pc1.with_vault(true, |v| {
+            add(v, "Never saved");
+            Ok(())
+        });
+        assert!(saved.is_err(), "PC 1 can't overwrite the vault with the old key");
+        for d in [&shared, &pc1.dir, &pc2.dir] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+
+    #[test]
+    fn moving_the_vault_to_a_folder_and_back() {
+        let pc = AppState::new(temp_dir("pc"), false);
+        let onedrive = temp_dir("onedrive");
+        let mut v = Vault::create(PW, KdfParams::MIN, &["Personal"]).unwrap();
+        add(&mut v, "Mail");
+        pc.persist(&mut v).unwrap();
+        pc.set_unlocked(v);
+        assert_eq!(relocate_vault(&pc, Some("relative\\path"), false), Err("Choose an existing folder.".into()));
+        assert_eq!(relocate_vault(&pc, Some(&onedrive.display().to_string()), false).unwrap(), Moved::Moved);
+        assert_eq!(pc.vault_file(), onedrive.join(store::VAULT_FILE));
+        assert!(!pc.dir.join(store::VAULT_FILE).exists(), "the old file was set aside");
+        pc.with_vault(true, |v| {
+            add(v, "Bank");
+            Ok(())
+        })
+        .unwrap();
+        assert!(Vault::open(&std::fs::read(onedrive.join(store::VAULT_FILE)).unwrap(), PW).unwrap().items.len() == 2);
+        assert_eq!(relocate_vault(&pc, Some(&onedrive.display().to_string()), false).unwrap(), Moved::Same);
+
+        // A second computer whose own vault is different finds this one in the folder.
+        let pc2 = AppState::new(temp_dir("pc2"), false);
+        let mut own = Vault::create(PW, KdfParams::MIN, &["Personal"]).unwrap();
+        pc2.persist(&mut own).unwrap();
+        pc2.set_unlocked(own);
+        assert_eq!(relocate_vault(&pc2, Some(&onedrive.display().to_string()), false).unwrap(), Moved::Other { switched: false });
+        assert!(pc2.settings().vault_folder.is_empty());
+        assert_eq!(relocate_vault(&pc2, Some(&onedrive.display().to_string()), true).unwrap(), Moved::Other { switched: true });
+        assert_eq!(pc2.vault_file(), onedrive.join(store::VAULT_FILE));
+        assert!(pc2.dir.join(store::VAULT_FILE).exists(), "pc2's own vault is left alone");
+
+        // Back to the computer's own folder.
+        assert_eq!(relocate_vault(&pc, None, false).unwrap(), Moved::Moved);
+        assert!(pc.settings().vault_folder.is_empty());
+        assert_eq!(Vault::open(&std::fs::read(pc.dir.join(store::VAULT_FILE)).unwrap(), PW).unwrap().items.len(), 2);
+        for d in [&onedrive, &pc.dir, &pc2.dir] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
 }

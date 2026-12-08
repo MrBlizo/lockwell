@@ -39,6 +39,8 @@
       "system-lock": "Locked because Windows was locked",
       sleep: "Locked because the computer went to sleep",
       minimize: "Locked when minimised",
+      "changed-elsewhere": "The master password was changed on another computer. Unlock with the new password.",
+      switched: "Switched vaults. Unlock with that vault's master password.",
     };
     const subs = [
       listen<string>("locked", (e) => {
@@ -92,6 +94,18 @@
       <div class="boot"></div>
     {:else if status.state === "unlocked" && settings}
       <Vault {settings} demo={status.demo} location={status.location} {vaultTick} onLocked={refresh} onSettings={updateSettings} onRefresh={refresh} />
+    {:else if status.state === "missing"}
+      <div class="missing">
+        <div class="missing-card card">
+          <Icon name="alert" size={22} />
+          <h2>Your vault folder isn't available</h2>
+          <p class="muted">Lockwell keeps your vault in <span class="mono">{status.location}</span>, but it isn't there right now. If it's in OneDrive, make sure OneDrive is signed in and has finished syncing, or plug in the drive it's on.</p>
+          <div class="missing-btns">
+            <button class="btn" onclick={async () => { await api.resetVaultLocation().catch(() => {}); refresh(); }}>Use this computer's folder instead</button>
+            <button class="btn primary" onclick={refresh}>Try again</button>
+          </div>
+        </div>
+      </div>
     {:else}
       {#key status.state}
         <Welcome mode={status.state === "setup" ? "setup" : "locked"} quickUnlock={status.quick_unlock} onDone={refresh} />
@@ -135,6 +149,32 @@
   .body {
     flex: 1;
     min-height: 0;
+  }
+  .missing {
+    height: 100%;
+    display: grid;
+    place-items: center;
+    background: var(--canvas);
+    padding: 24px;
+  }
+  .missing-card {
+    width: min(520px, 100%);
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .missing-card :global(svg) {
+    color: var(--amber-600);
+  }
+  .missing-card p {
+    margin: 0;
+  }
+  .missing-btns {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+    margin-top: 8px;
   }
   .update {
     position: fixed;

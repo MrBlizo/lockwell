@@ -17,6 +17,7 @@
 
 pub mod crypto;
 pub mod model;
+pub mod sync;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -49,6 +50,9 @@ pub enum VaultError {
     Locked,
     NotFound(String),
     Invalid(String),
+    /// Another copy of this vault is locked with a different vault key (its
+    /// master password was changed on another device).
+    KeyChanged,
 }
 
 impl fmt::Display for VaultError {
@@ -66,6 +70,7 @@ impl fmt::Display for VaultError {
             VaultError::Locked => write!(f, "Lockwell is locked."),
             VaultError::NotFound(what) => write!(f, "{what} was not found."),
             VaultError::Invalid(what) => write!(f, "{what}"),
+            VaultError::KeyChanged => write!(f, "The master password of this vault was changed on another device. Unlock it again with the new password."),
         }
     }
 }
@@ -228,6 +233,10 @@ pub struct Vault {
 }
 
 impl Vault {
+    fn vault_key_clone(&self) -> SecretKey {
+        secrecy::SecretBox::new(Box::new(*self.vault_key.expose_secret()))
+    }
+
     /// Create a new, empty vault protected by `password`.
     pub fn create(password: &[u8], params: KdfParams, vault_names: &[&str]) -> Result<Vault, VaultError> {
         params.validate()?;
