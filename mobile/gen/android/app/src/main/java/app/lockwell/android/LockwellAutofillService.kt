@@ -27,10 +27,14 @@ class LockwellAutofillService : AutofillService() {
       RemoteViews(packageName, R.layout.autofill_item).apply { setTextViewText(R.id.autofill_text, text) }
   }
 
+  /** Lockwell's own screens (the master password) are never filled or saved. */
+  private fun isLockwell(structure: android.app.assist.AssistStructure): Boolean =
+    structure.activityComponent?.className in setOf(MainActivity::class.java.name, AutofillActivity::class.java.name)
+
   override fun onFillRequest(request: FillRequest, cancellationSignal: CancellationSignal, callback: FillCallback) {
     val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onSuccess(null)
     val form = FormParser.parse(structure)
-    if (form.isEmpty || form.packageName == packageName) return callback.onSuccess(null)
+    if (form.isEmpty || isLockwell(structure)) return callback.onSuccess(null)
 
     val intent = Intent(this, AutofillActivity::class.java)
       .putExtra(AutofillActivity.MODE, AutofillActivity.FILL)
@@ -59,7 +63,7 @@ class LockwellAutofillService : AutofillService() {
     val structure = request.fillContexts.lastOrNull()?.structure ?: return callback.onFailure(null)
     val form = FormParser.parse(structure)
     val password = form.typedPassword()
-    if (password.isEmpty() || form.packageName == packageName) return callback.onSuccess()
+    if (password.isEmpty() || isLockwell(structure)) return callback.onSuccess()
     // Kept in this process only (not in the intent, which the system holds on to).
     val token = AutofillActivity.holdForSaving(form.packageName, form.webDomain, form.typedUsername(), password)
     val intent = Intent(this, AutofillActivity::class.java)

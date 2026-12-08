@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# End-to-end check on an Android emulator (run by .github/workflows/android.yml):
+# install the debug APK, create a vault, add a login, then fill it into a login
+# screen through Lockwell's autofill service. Screens are read with uiautomator
+# (Lockwell blocks screenshots).
+set -u
+APK="$1"
+PKG=app.lockwell.android
+PW=CorrectHorseBattery77Staple
+fail() {
+  echo "FAILED: $*"
+  echo "---- screen ----"
+  dump | tr '>' '\n' | grep -E 'text="[^"]+"|content-desc="[^"]+"' | sed -E 's/.*(text="[^"]*").*(content-desc="[^"]*").*/\1 \2/' | head -80
+  echo "---- log ----"
+  adb logcat -d | grep -iE "lockwell|AndroidRuntime|tauri|RustStdout|Autofill" | tail -150
+  exit 1
+}
+dump() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  adb shell cat /sdcard/ui.xml 2>/dev/null
+}
+# Centre of the node whose text or description is $1 (exactly, else containing it),
+# or with class $1 when it starts with "class:".
+find_node() {
+  dump | python3 -c '
+import re, sys
+x = sys.stdin.read()
+want = sys.argv[1]
+nodes = []
+for node in re.findall(r"<node [^>]*>", x):
+    t = re.search(r"\btext=\"([^\"]*)\"", node).group(1)
+    d = re.search(r"content-desc=\"([^\"]*)\"", node).group(1)
+    c = re.search(r"class=\"([^\"]*)\"", node).group(1)
+    b = list(map(int, re.findall(r"\d+", re.search(r"bounds=\"([^\"]*)\"", node).group(1))))
+    if b[2] > b[0] and b[3] > b[1]:
+        nodes.append((t, d, c, b))
+def centre(b):
+    return "%d %d" % ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
+if want.startswith("class:"):
+    hits = [b for t, d, c, b in nodes if c == want[6:]]
+else:
+    hits = [b for t, d, c, b in nodes if want in (t, d)] or [b for t, d, c, b in nodes if want in t or want in d]
+if hits:
+    print(centre(hits[0]))
+' "$1"
+}
+wait_for() {
+  for _ in $(seq 1 "${2:-30}"); do
+    [ -n "$(find_node "$1")" ] && return 0
+    sleep 1
+  done
+  fail "\"$1\" never appeared"
+}
+tap() {
+  wait_for "$1" "${2:-30}"
+  adb shell input tap $(find_node "$1")
+  sleep 1
+}
+type_text() {
+  adb shell input text "$1"
+  sleep 0.5
+}
+
+adb install -r "$APK" || fail "install"
+adb logcat -c
+adb shell am start -n $PKG/.MainActivity
+sleep 5
+
+echo "== create a vault"
+tap "Create a new vault" 60
+tap "Master password"
+type_text "$PW"
+tap "Type it again"
+type_text "$PW"
+adb shell input keyevent 111 # hide the keyboard
+sleep 1
+tap "I understand"
+tap "Create vault"
+wait_for "Your vault is empty" 60
+echo "ok"
+
+echo "== add a login"
+tap "New item"
+tap "Login"
+wait_for "Title"
+tap "Title"
+type_text "TestApp"
+tap "Username"
+type_text "sam@example.com"
+tap "Password"
+type_text "S3cretPass"
+adb shell input keyevent 111
+sleep 1
+tap "Save"
+wait_for "sam@example.com"
+echo "ok"
+
+echo "== autofill"
+adb shell settings put secure autofill_service $PKG/.LockwellAutofillService
+adb shell am start -n $PKG/.TestLoginActivity
+sleep 3
+tap "username field"
+tap "Fill with Lockwell" 20
+wait_for "Pick one" 20
+tap "TestApp"
+sleep 2
+[ -n "$(dump | grep -o 'text="sam@example.com"')" ] || fail "the username wasn't filled"
+echo "ok: filled"
+
+echo "== autofill remembers the app"
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.TestLoginActivity
+sleep 3
+tap "username field"
+tap "Fill with Lockwell" 20
+# The app process was restarted, so Lockwell asks for the master password.
+wait_for "Unlock Lockwell" 20
+tap "class:android.widget.EditText"
+type_text "$PW"
+tap "Unlock"
+wait_for "TestApp" 60
+[ -z "$(find_node 'Pick one')" ] || fail "the login wasn't remembered for this app"
+tap "TestApp"
+sleep 2
+[ -n "$(dump | grep -o 'text="sam@example.com"')" ] || fail "the username wasn't filled after unlocking"
+echo "ok: remembered and filled after unlocking"
+
+if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "the app crashed"; fi
+echo "ALL PASSED"
