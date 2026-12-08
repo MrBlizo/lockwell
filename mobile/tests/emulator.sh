@@ -59,6 +59,8 @@ tap() {
 type_text() {
   adb shell input text "$1"
   sleep 0.5
+  adb shell input keyevent 111 # close the keyboard so the next field is visible
+  sleep 1
 }
 
 adb install -r "$APK" || fail "install"
