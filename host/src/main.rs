@@ -15,16 +15,9 @@ fn reply(out: &mut impl Write, r: &Response) -> io::Result<()> {
     bridge::write_frame(out, &serde_json::to_vec(r).unwrap_or_default())
 }
 
-/// Who started the host: Chrome-family browsers pass the extension's origin
-/// (`chrome-extension://<id>/`); Firefox passes the manifest path and then the
-/// extension's id.
+/// The extension origin Chrome passes as the first argument.
 fn caller() -> String {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    args.iter()
-        .find(|a| a.starts_with("chrome-extension://"))
-        .or_else(|| args.iter().find(|a| a.as_str() == bridge::FIREFOX_EXTENSION_ID))
-        .cloned()
-        .unwrap_or_default()
+    std::env::args().skip(1).find(|a| a.starts_with("chrome-extension://")).unwrap_or_default()
 }
 
 /// Start lockwell.exe from the host's own folder.

@@ -362,7 +362,7 @@
 
   <section class="card">
     <h2>Browser extension</h2>
-    <p class="muted">The Lockwell extension fills and saves logins, passkeys, cards and addresses in Chrome, Edge, Brave, Opera, Vivaldi and Firefox. It talks only to Lockwell on this computer, gets logins only for the site you're on, and nothing while Lockwell is locked.</p>
+    <p class="muted">The Lockwell extension fills and saves logins, passkeys, cards and addresses in Chrome, Edge, Brave, Opera and Vivaldi. It talks only to Lockwell on this computer, gets logins only for the site you're on, and nothing while Lockwell is locked.</p>
     {#if installed.length}
       <div class="add-browsers">
         {#each installed as b (b.id)}
@@ -650,14 +650,6 @@
 {#if adding}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (adding = null)}>
     <div class="dialog glass add-dialog" role="dialog" aria-modal="true">
-      {#if adding.setup.firefox}
-        <h2>Add Lockwell to Firefox</h2>
-        <p class="muted">Firefox opened Lockwell's add-on, signed by Mozilla. If Firefox says it blocked the request, click <b>Continue to installation</b>, then <b>Add</b>.</p>
-        <ol class="steps">
-          <li>Click the Lockwell button in Firefox's toolbar (under the puzzle-piece menu if it isn't pinned).</li>
-          <li>Choose <b>Connect to Lockwell</b> and approve the code here in Lockwell.</li>
-        </ol>
-      {:else}
         <h2>Add Lockwell to {adding.name}</h2>
         <p class="muted">{adding.name} only accepts extensions from its store, or ones you add yourself. Lockwell opened its extensions page ({adding.page}) and the Lockwell extension folder. Two clicks:</p>
         <ol class="steps">
@@ -668,7 +660,6 @@
           <li>Click the Lockwell button in the toolbar and choose <b>Connect to Lockwell</b>.</li>
         </ol>
         <p class="faint small">Loaded from this folder, the extension updates itself whenever Lockwell updates.</p>
-      {/if}
       <div class="end"><button class="btn primary" onclick={() => (adding = null)}>Done</button></div>
     </div>
   </div>

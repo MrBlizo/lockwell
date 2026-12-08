@@ -1311,7 +1311,7 @@ pub async fn extension_add(state: State<'_, AppState>, browser: String) -> Res<c
         return Err("Not in sample-data mode.".into());
     }
     browsers::register()?;
-    crate::extension::add_to(&browser, env!("CARGO_PKG_VERSION"))
+    crate::extension::add_to(&browser)
 }
 
 #[tauri::command]

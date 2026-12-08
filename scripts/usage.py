@@ -3,13 +3,11 @@
 Lockwell sends nothing about the people who use it. What can be counted is what
 GitHub already counts: every installed copy with automatic updates on fetches
 latest.json from the latest release when it starts and once a day while it
-stays open, and a self-installed Firefox add-on fetches firefox-updates.json
-about once a day. Each day this script records the totals and the change since
-the day before:
+stays open. Each day this script records the totals and the change since the
+day before:
 
     update_checks   ~ Lockwell apps started or running that day (an app opened
                       twice counts twice; one with updates turned off isn't seen)
-    firefox_checks  ~ Firefox add-ons in use that day
     installers      new downloads of the installer
     extensions      new downloads of the extension zips
 
@@ -27,20 +25,18 @@ import sys
 import urllib.request
 from pathlib import Path
 
-FIELDS = ["date", "update_checks", "firefox_checks", "installers", "extensions",
-          "update_checks_total", "firefox_checks_total", "installers_total", "extensions_total"]
+FIELDS = ["date", "update_checks", "installers", "extensions",
+          "update_checks_total", "installers_total", "extensions_total"]
 
 
 def totals(releases):
     """Sum each kind of asset over every release (each release has its own counters)."""
-    t = {"update_checks": 0, "firefox_checks": 0, "installers": 0, "extensions": 0}
+    t = {"update_checks": 0, "installers": 0, "extensions": 0}
     for r in releases:
         for a in r.get("assets", []):
             n, c = a["name"], a.get("download_count", 0)
             if n == "latest.json":
                 t["update_checks"] += c
-            elif n == "firefox-updates.json":
-                t["firefox_checks"] += c
             elif n.endswith(".msi"):
                 t["installers"] += c
             elif n.startswith("Lockwell-extension"):
@@ -76,10 +72,10 @@ def record(rows, today, t):
 
 
 def table(rows, days=14):
-    lines = ["| Day | Apps checking for updates | Firefox add-ons | Installer downloads | Extension downloads |",
-             "|---|---:|---:|---:|---:|"]
+    lines = ["| Day | Apps checking for updates | Installer downloads | Extension downloads |",
+             "|---|---:|---:|---:|"]
     for r in rows[-days:][::-1]:
-        lines.append(f"| {r['date']} | {r['update_checks']} | {r['firefox_checks']} | {r['installers']} | {r['extensions']} |")
+        lines.append(f"| {r['date']} | {r['update_checks']} | {r['installers']} | {r['extensions']} |")
     return "\n".join(lines)
 
 

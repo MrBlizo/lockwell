@@ -240,9 +240,7 @@ extension (service worker) ──native messaging──► lockwell-host.exe ─
   `%LOCALAPPDATA%\Lockwell\bridge\app.lockwell.bridge.json` and points the per-user registry keys
   of Chrome (also read by Opera and Vivaldi), Edge, Brave and Chromium at it. That manifest only
   allows the extension ID `ddppgodcedjmhffgfempfginfmjjhfdo` (fixed by the public key in the
-  extension's manifest). Firefox gets `app.lockwell.bridge.firefox.json` under its own key, which
-  only allows the add-on id `lockwell@mrblizo.github.io`; Firefox only installs that add-on signed
-  by Mozilla.
+  extension's manifest).
 * **The extension folder.** Lockwell carries the extension inside its own executable and writes it
   to `%LOCALAPPDATA%\Lockwell\extension` when it starts, so a copy loaded from there ("Load
   unpacked") is replaced together with the signed app update; the extension reloads itself when
@@ -303,8 +301,7 @@ sent, and the results are not stored.
   updates automatically), or when you click Check for updates. Nothing is downloaded or installed
   until you click Install and restart.
 * **Usage counting.** GitHub counts downloads of each release file. A scheduled workflow
-  (`.github/workflows/usage.yml`) records the daily change in the count for `latest.json` (and for
-  the Firefox add-on's `firefox-updates.json`) on the `stats` branch. That is the project's only
+  (`.github/workflows/usage.yml`) records the daily change in the count for `latest.json` on the `stats` branch. That is the project's only
   usage figure: it says how many update checks happened, not who made them, and Lockwell sends
   nothing extra for it. Turning off automatic update checks also takes a computer out of the count.
 * The release workflow signs each installer with a minisign key held only by the maintainer (a

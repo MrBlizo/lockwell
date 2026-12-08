@@ -1,18 +1,11 @@
-// Packs the browser extension for each family of browsers:
+// Packs the browser extension for Chrome, Edge, Brave, Opera and Vivaldi:
 //
-//   Lockwell-extension_<version>.zip          Chrome, Edge, Brave, Opera, Vivaldi
-//   Lockwell-extension-firefox_<version>.zip  Firefox
+//   node scripts/pack-extension.mjs <out-dir>   →  Lockwell-extension_<version>.zip
 //
-//   node scripts/pack-extension.mjs <out-dir> [<folders-dir>]
-//
-// With <folders-dir>, the two unpacked folders are written there too
-// (<folders-dir>/chrome and <folders-dir>/firefox), for signing the Firefox
-// add-on with Mozilla (web-ext sign).
-//
-// The extension folder is shared; only manifest.json differs. Zip entries use
-// forward slashes (Firefox's add-on store refuses backslashes). No dependencies.
+// Zip entries use forward slashes, as the browser stores expect, and the same
+// input gives the same zip. No dependencies.
 import { readFileSync, writeFileSync, readdirSync, statSync, mkdirSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { join, relative, sep } from "node:path";
 import { deflateRawSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
@@ -21,28 +14,6 @@ const out = process.argv[2] || "dist";
 mkdirSync(out, { recursive: true });
 
 const base = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
-
-export const FIREFOX_ID = "lockwell@mrblizo.github.io";
-
-/** The Firefox manifest: background scripts instead of a service worker, an add-on id instead of a key. */
-export function firefoxManifest(m) {
-  const f = structuredClone(m);
-  delete f.key;
-  delete f.minimum_chrome_version;
-  f.background = { scripts: [m.background.service_worker], type: m.background.type };
-  f.browser_specific_settings = {
-    gecko: {
-      id: FIREFOX_ID,
-      // Content scripts in the page's own world ("world": "MAIN") need 128;
-      // data_collection_permissions is understood from 140.
-      strict_min_version: "140.0",
-      data_collection_permissions: { required: ["none"] },
-      // Firefox checks here for newer signed versions published on GitHub.
-      update_url: "https://github.com/MrBlizo/lockwell/releases/latest/download/firefox-updates.json",
-    },
-  };
-  return f;
-}
 
 function files(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -110,24 +81,16 @@ function zip(entries) {
   return Buffer.concat([...locals, dir, end]);
 }
 
-function pack(manifest, file, folder) {
+function pack(manifest, file) {
   const entries = files(root)
     .map((p) => relative(root, p).split(sep).join("/"))
     .filter((name) => !name.startsWith(".") && !name.endsWith(".md"))
     .sort()
     .map((name) => ({ name, data: name === "manifest.json" ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n") : readFileSync(join(root, name)) }));
   writeFileSync(join(out, file), zip(entries));
-  if (folder) {
-    for (const { name, data } of entries) {
-      mkdirSync(dirname(join(folder, name)), { recursive: true });
-      writeFileSync(join(folder, name), data);
-    }
-  }
   console.log(`${file}: ${entries.length} files`);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const folders = process.argv[3];
-  pack(base, `Lockwell-extension_${base.version}.zip`, folders && join(folders, "chrome"));
-  pack(firefoxManifest(base), `Lockwell-extension-firefox_${base.version}.zip`, folders && join(folders, "firefox"));
+  pack(base, `Lockwell-extension_${base.version}.zip`);
 }

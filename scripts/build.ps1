@@ -1,5 +1,5 @@
 # Build Lockwell for Windows: the browser host, the desktop app and its MSI installer,
-# and zips of the browser extension (Chrome-family and Firefox).
+# and a zip of the browser extension.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 #

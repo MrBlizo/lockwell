@@ -1,13 +1,10 @@
 name: Release
 
 # Publishing a GitHub Release (with a tag like v1.1.0) builds Lockwell on Windows
-# from that tag and attaches the installer, the browser extension (Chrome-family
-# and Firefox), their SHA-256 checksums and latest.json (which installed copies of
-# Lockwell read to update themselves). The installer is signed for updates with
-# the key in the TAURI_SIGNING_PRIVATE_KEY secret; Lockwell checks that signature
-# before installing. When the AMO_JWT_ISSUER and AMO_JWT_SECRET secrets (an API
-# key from addons.mozilla.org) are set, the Firefox add-on is also signed by
-# Mozilla as a self-distributed add-on, with firefox-updates.json for updates.
+# from that tag and attaches the installer, the browser extension, their SHA-256
+# checksums and latest.json (which installed copies of Lockwell read to update
+# themselves). The installer is signed for updates with the key in the
+# TAURI_SIGNING_PRIVATE_KEY secret; Lockwell checks that signature before installing.
 on:
   release:
     types: [published]
@@ -51,27 +48,6 @@ jobs:
           '{"bundle":{"createUpdaterArtifacts":true}}' | Set-Content updater.json
           & .\ui\node_modules\.bin\tauri.cmd build --config updater.json
 
-      - name: Browser extension
-        shell: pwsh
-        env:
-          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: |
-          $v = "${{ github.event.release.tag_name }}".TrimStart("v")
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          node scripts/pack-extension.mjs dist build-ext
-          if ($env:AMO_JWT_ISSUER -and $env:AMO_JWT_SECRET) {
-            npx --yes web-ext@8 sign --source-dir build-ext\firefox --artifacts-dir build-ext\signed --channel unlisted --api-key $env:AMO_JWT_ISSUER --api-secret $env:AMO_JWT_SECRET --approval-timeout 900000
-            $xpi = Get-ChildItem build-ext\signed\*.xpi | Select-Object -First 1
-            if (-not $xpi) { throw "Mozilla didn't return a signed add-on." }
-            $name = "Lockwell-extension-firefox_${v}.xpi"
-            Copy-Item $xpi.FullName "dist\$name"
-            @{ addons = @{ "lockwell@mrblizo.github.io" = @{ updates = @(@{ version = $v; update_link = "https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/$name" }) } } } |
-              ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8NoBOM dist\firefox-updates.json
-          } else {
-            Write-Host "No AMO_JWT_ISSUER/AMO_JWT_SECRET secrets: the Firefox add-on is attached unsigned (zip) only."
-          }
-
       - name: Collect files
         shell: pwsh
         run: |
@@ -81,6 +57,7 @@ jobs:
           $name = "Lockwell_${v}_x64_en-US.msi"
           Copy-Item $msi.FullName "dist\$name"
           Copy-Item "$($msi.FullName).sig" "dist\$name.sig"
+          node scripts/pack-extension.mjs dist
           Get-ChildItem dist | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content dist\SHA256SUMS.txt
           Get-Content dist\SHA256SUMS.txt
           # What installed copies of Lockwell read to find and verify this update.

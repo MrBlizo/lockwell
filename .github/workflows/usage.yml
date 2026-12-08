@@ -1,8 +1,7 @@
 name: Daily usage
 
 # Once a day, records how many Lockwell apps checked for updates (close to daily
-# users), how many Firefox add-ons checked, and new downloads, from GitHub's own
-# download counters (scripts/usage.py). Lockwell sends nothing about its users.
+# users) and new downloads, from GitHub's own download counters (scripts/usage.py). Lockwell sends nothing about its users.
 # Results go to the "stats" branch (README.md and usage.csv), never to main,
 # and to this workflow's summary page.
 on:

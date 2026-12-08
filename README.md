@@ -12,7 +12,7 @@
 ## What it does
 
 - **Vaults and items** — logins, secure notes, credit cards, identities and API credentials, in as many vaults as you like (Personal, Work…), with tags, favourites and fast fuzzy search.
-- **Browser extension** for Chrome, Edge, Brave, Opera, Vivaldi and Firefox — fills and saves logins through a private connection to the app. It offers to save a login after you sign in or sign up, and to update it when the password changed. On sign-up pages it suggests a strong password; on checkout and address forms it fills your credit cards and identities. Settings → Browser extension has an **Add to** button for each browser on your PC.
+- **Browser extension** for Chrome, Edge, Brave, Opera and Vivaldi — fills and saves logins through a private connection to the app. It offers to save a login after you sign in or sign up, and to update it when the password changed. On sign-up pages it suggests a strong password; on checkout and address forms it fills your credit cards and identities. Settings → Browser extension has an **Add to** button for each browser on your PC.
 - **Passkeys** — save and use passkeys on websites. They're kept in your vault, so they sync with it and work on every PC where you use Lockwell; *Use another device* hands the request to your browser as usual.
 - **Phishing warnings** — a warning when a page's address imitates a site you have a login for (`paypa1.com`, `paypal-login.com`, look-alike letters), and when you type a saved password on a site it doesn't belong to.
 - **Emergency Kit** — a page to print or save as PDF with where your vault is and how to open it on a new PC.
@@ -63,12 +63,9 @@ Download the `.msi` installer and the extension zip from the [latest release](ht
 
 ### The browser extension
 
-In Lockwell, open **Settings → Browser extension** and click **Add to** your browser:
+In Lockwell, open **Settings → Browser extension** and click **Add to** your browser (Chrome, Edge, Brave, Opera or Vivaldi). Lockwell opens the browser's extensions page and its extension folder: turn on **Developer mode**, click **Load unpacked** and choose that folder. Loaded from there, the extension updates itself with Lockwell.
 
-- **Firefox** opens Lockwell's add-on, signed by Mozilla; click **Add**.
-- **Chrome, Edge, Brave, Opera and Vivaldi** open their extensions page and Lockwell's extension folder: turn on **Developer mode**, click **Load unpacked** and choose that folder. Loaded from there, the extension updates itself with Lockwell.
-
-Then click the Lockwell button in the toolbar → **Connect to Lockwell**, check that Lockwell shows the same code, and click **Allow**. (The release also has the extension as zips, `Lockwell-extension_<version>.zip` and `Lockwell-extension-firefox_<version>.zip`.)
+Then click the Lockwell button in the toolbar → **Connect to Lockwell**, check that Lockwell shows the same code, and click **Allow**. (The release also has the extension as `Lockwell-extension_<version>.zip`.)
 
 Then click the Lockwell button inside any login field, or press **Ctrl+Shift+L**, to fill.
 
@@ -94,7 +91,7 @@ To try it without touching a real vault, set `LOCKWELL_DATA_DIR` to an empty tes
 | `crates/winpipe` | The per-user named pipe between the browser host and the app (Windows). |
 | `desktop` | The Tauri app: Rust commands (`src/`) and the Svelte interface (`ui/`). |
 | `host` | `lockwell-host.exe`, which browsers start to talk to Lockwell. |
-| `extension` | The browser extension (Manifest V3; `scripts/pack-extension.mjs` builds the Chrome-family and Firefox zips). |
+| `extension` | The browser extension (Manifest V3; `scripts/pack-extension.mjs` builds its zip). |
 | `assets/brand` | The logo. |
 
 ## Status

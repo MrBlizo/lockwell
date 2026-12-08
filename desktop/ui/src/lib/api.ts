@@ -187,12 +187,10 @@ export interface InstalledBrowser {
   id: string;
   name: string;
   exe: string;
-  firefox: boolean;
 }
 
 export interface ExtensionSetup {
   folder: string;
-  firefox: boolean;
 }
 
 export interface BridgeStatus {

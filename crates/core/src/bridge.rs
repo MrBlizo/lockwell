@@ -24,8 +24,6 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const HOST_NAME: &str = "app.lockwell.bridge";
 /// The extension's ID (fixed by the public key in its manifest).
 pub const EXTENSION_ID: &str = "ddppgodcedjmhffgfempfginfmjjhfdo";
-/// The Firefox extension's id (`browser_specific_settings.gecko.id`).
-pub const FIREFOX_EXTENSION_ID: &str = "lockwell@mrblizo.github.io";
 /// Largest frame either side accepts (Chrome allows 1 MB towards the host).
 pub const MAX_FRAME: usize = 1024 * 1024;
 
@@ -210,7 +208,7 @@ impl Response {
 
 /// The extension origins the desktop app answers.
 pub fn allowed_extension(origin: &str) -> bool {
-    origin.trim_end_matches('/') == format!("chrome-extension://{EXTENSION_ID}") || origin == FIREFOX_EXTENSION_ID
+    origin.trim_end_matches('/') == format!("chrome-extension://{EXTENSION_ID}")
 }
 
 /// The named pipe the desktop app listens on, one per Windows user (by SID).
