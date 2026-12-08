@@ -35,6 +35,7 @@ png = "0.17"
 # Used for the opt-in breach check and for website icons (each site is asked for its own).
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 url = "2"
+subtle = "2.6"
 
 [target.'cfg(windows)'.dependencies]
 lockwell-winpipe = { path = "../crates/winpipe" }

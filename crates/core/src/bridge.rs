@@ -73,6 +73,12 @@ pub enum Request {
     FillIdentity { origin: String, item_id: String },
     /// Start Lockwell if it isn't running (handled by the host itself).
     Launch,
+    /// Does `origin` imitate a site the person has a login for? (Host names
+    /// only; asked once per page with a password field.)
+    SiteCheck { origin: String },
+    /// The person typed `password` by hand on `origin`: is it the password of
+    /// a login for a *different* site? Nothing is stored.
+    CheckPassword { origin: String, password: String },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -136,6 +142,11 @@ pub enum Response {
     },
     /// The host started Lockwell.
     Launched,
+    /// `imitates`: the site (such as `paypal.com`) this page seems to pretend to be.
+    SiteCheck { imitates: Option<String> },
+    /// `elsewhere`: the sites (up to three) whose saved password was just typed
+    /// on a page that isn't one of them. Empty when all is well.
+    PasswordCheck { elsewhere: Vec<String>, imitates: Option<String> },
     Error { code: ErrorCode, message: String },
 }
 

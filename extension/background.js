@@ -163,6 +163,25 @@ async function confirmSave(t) {
 
 chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove([saveKey(tabId), userKey(tabId)]));
 
+// ---------------------------------------------------------------- phishing
+
+// Sites the person said they trust after a warning (origins only).
+async function isTrusted(origin) {
+  const { trusted = [] } = await chrome.storage.local.get("trusted");
+  return trusted.includes(origin);
+}
+
+// At most 12 typed-password checks per tab per minute.
+const checks = new Map();
+function allowCheck(tabId) {
+  const now = Date.now();
+  const recent = (checks.get(tabId) || []).filter((t) => now - t < 60_000);
+  if (recent.length >= 12) return false;
+  recent.push(now);
+  checks.set(tabId, recent);
+  return true;
+}
+
 // ---------------------------------------------------------------- messages
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -209,6 +228,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const t = await target(sender);
         const username = String(msg.username || "").trim().slice(0, 200);
         if (t?.origin && username) await chrome.storage.session.set({ [userKey(t.tabId)]: { origin: t.origin, username, expires: Date.now() + USER_TTL_MS } });
+        return { ok: true };
+      }
+      case "site-check": {
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin || (await isTrusted(t.origin))) return { type: "site_check", imitates: null };
+        return native({ type: "site_check", origin: t.origin });
+      }
+      case "check-password": {
+        const t = await target(sender);
+        const password = String(msg.password || "");
+        if (!sender.tab || !t?.origin || !password || (await isTrusted(t.origin)) || !allowCheck(t.tabId)) {
+          return { type: "password_check", elsewhere: [], imitates: null };
+        }
+        return native({ type: "check_password", origin: t.origin, password });
+      }
+      case "trust-site": {
+        const t = await target(sender);
+        if (t?.origin) {
+          const { trusted = [] } = await chrome.storage.local.get("trusted");
+          if (!trusted.includes(t.origin)) await chrome.storage.local.set({ trusted: [...trusted, t.origin].slice(-500) });
+        }
         return { ok: true };
       }
       case "offer-save":

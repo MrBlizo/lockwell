@@ -5,6 +5,8 @@
 // * Notices when a login form is submitted and offers to save or update it.
 // * On sign-up and change-password forms, suggests a strong new password.
 // * Fills payment forms from Credit Cards and address forms from Identities.
+// * Warns on pages whose address imitates a site you have a login for, and
+//   when a password saved for another site is typed by hand.
 //
 // Everything Lockwell draws lives in a closed shadow root, so the page's own
 // scripts can't read it. Nothing is filled without a click (or Ctrl+Shift+L).
@@ -243,14 +245,27 @@
     .btn:hover { background: var(--hover); }
     .btn.primary { color: #fff; border-color: var(--accent); background: var(--accent); }
     .btn.primary:hover { background: var(--accent-hover); }
+    .alert { position: fixed; top: 16px; right: 16px; width: 360px; padding: 16px; display: none; border-left: 4px solid var(--warn); }
+    .alert.on { display: block; animation: pop .18s ease-out; }
+    .alert.danger { --warn: #d92d20; }
+    .alert.caution { --warn: #dc8a00; }
+    .alert .title { display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 14px; }
+    .alert .title .sign { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--warn); color: #fff; font-size: 14px; font-weight: 800; }
+    .alert p { margin: 8px 0 14px; font-size: 13px; color: var(--fg); line-height: 1.45; word-break: break-word; }
+    .alert b { font-weight: 700; }
+    .alert .btn.go { color: #fff; border-color: var(--warn); background: var(--warn); }
+    .warn-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px; margin-bottom: 4px; border-radius: 7px; font-size: 12.5px; line-height: 1.4; color: var(--fg); background: rgba(217,45,32,.1); }
+    .warn-row .sign { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; flex: none; background: #d92d20; color: #fff; font-size: 12px; font-weight: 800; }
     @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
   </style>
   <button class="badge" part="badge" title="Lockwell" aria-label="Fill with Lockwell">${MARK}</button>
   <div class="menu panel" role="listbox"></div>
-  <div class="bar panel" role="dialog" aria-live="polite"></div>`;
+  <div class="bar panel" role="dialog" aria-live="polite"></div>
+  <div class="alert panel" role="alertdialog" aria-live="assertive"></div>`;
   const badge = root.querySelector(".badge");
   const menu = root.querySelector(".menu");
   const bar = root.querySelector(".bar");
+  const alertBox = root.querySelector(".alert");
   const markEl = () => {
     const m = el("span", "mark");
     m.innerHTML = MARK;
@@ -313,6 +328,7 @@
       anchorMode = mode;
       badge.classList.add("on");
       place();
+      if (mode === "login" || mode === "signup") checkSite();
       // Like a browser's own suggestion: offer a password as soon as an empty new-password field is focused.
       if (mode === "signup" && changed && !el.value && Date.now() > quietUntil) openMenu();
     },
@@ -365,13 +381,19 @@
     if (anchorMode === "card") return openList("cards");
     if (anchorMode === "address") return openList("identities");
     menuHead("Lockwell");
+    const fake = await checkSite();
+    if (fake) {
+      const w = el("div", "warn-row");
+      w.append(el("span", "sign", "!"), el("span", null, `This page isn't ${fake}, though its address looks like it. Lockwell won't fill your ${fake} login here.`));
+      menu.append(w);
+    }
     const r = await send({ cmd: "matches" });
     if (!r || r.type !== "matches") {
       menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
       return;
     }
     if (!r.items.length) {
-      menu.append(el("div", "empty", "No logins saved for this site yet. Sign in and Lockwell will offer to save it."));
+      if (!fake) menu.append(el("div", "empty", "No logins saved for this site yet. Sign in and Lockwell will offer to save it."));
       return;
     }
     for (const it of r.items) {
@@ -418,6 +440,7 @@
       menu.classList.remove("on");
       const targets = newPasswordFields(field);
       quietUntil = Date.now() + 1500;
+      lastFilled = r.password;
       for (const f of targets.length ? targets : [field]) setValue(f, r.password);
       // Not "filled from Lockwell": after the form is sent, Lockwell offers to save it.
       lastFilled = "";
@@ -552,7 +575,9 @@
       return;
     }
     const password = pw?.value || "";
-    if (!password || password === lastFilled || Date.now() - lastOffer < 1500) return;
+    if (pw) checkTyped(pw);
+    // Never offer to save a login on a page that imitates another site.
+    if (!password || password === lastFilled || siteVerdict || Date.now() - lastOffer < 1500) return;
     lastOffer = Date.now();
     send({ cmd: "offer-save", username: user?.value || "", password }).then((r) => {
       if (r?.show) showBar(r.show, r.username ?? (user?.value || ""), location.hostname);
@@ -568,6 +593,72 @@
     const b = e.target instanceof Element ? e.target.closest("button, input[type=submit], [role=button]") : null;
     if (b && !e.composedPath().includes(hostEl) && (passwords().length || loginFields().user?.value)) capture();
   }, true);
+
+  // ------------------------------------------------------------ phishing
+
+  // The site this page seems to imitate (asked once per page), or null.
+  let siteVerdict = null;
+  let siteAsked = null;
+  function checkSite() {
+    siteAsked ??= send({ cmd: "site-check" }).then((r) => {
+      siteVerdict = r?.type === "site_check" ? r.imitates || null : null;
+      if (siteVerdict) showAlert("danger", siteVerdict, null);
+      return siteVerdict;
+    });
+    return siteAsked;
+  }
+
+  // A password typed by hand: is it one saved for a different site?
+  const checked = new WeakMap();
+  async function checkTyped(field) {
+    const value = field.value;
+    if (!value || value.length < 6 || value === lastFilled || checked.get(field) === value) return;
+    checked.set(field, value);
+    const r = await send({ cmd: "check-password", password: value });
+    if (r?.type !== "password_check" || !r.elsewhere?.length) return;
+    if (r.imitates) siteVerdict = r.imitates;
+    showAlert(r.imitates ? "danger" : "caution", r.imitates, r.elsewhere);
+  }
+  document.addEventListener("change", (e) => isPassword(e.target) && checkTyped(e.target), true);
+
+  function showAlert(level, imitates, elsewhere) {
+    mount();
+    alertBox.className = `alert panel ${level}`;
+    alertBox.replaceChildren();
+    const title = el("div", "title");
+    const here = location.hostname;
+    const p = el("p");
+    const strong = (t) => el("b", null, t);
+    if (elsewhere && imitates) {
+      title.append(el("span", "sign", "!"), el("span", null, "Stop: this looks like a fake site"));
+      p.append("You just typed your password for ", strong(imitates), " on ", strong(here), ", which only looks like it. Don't send this form. If you already did, change your ", strong(imitates), " password now.");
+    } else if (elsewhere) {
+      title.append(el("span", "sign", "!"), el("span", null, "This password belongs to another site"));
+      p.append("You typed the password you use for ", strong(elsewhere.join(", ")), ". This page is ", strong(here), ". If you didn't mean to, don't send it.");
+    } else {
+      title.append(el("span", "sign", "!"), el("span", null, "This may be a fake site"));
+      p.append("This page is ", strong(here), ", not ", strong(imitates), ", though its address looks like it. Don't type your ", strong(imitates), " password here.");
+    }
+    const row = el("div", "row");
+    const trust = el("button", "btn", "I trust this site");
+    trust.addEventListener("click", async () => {
+      await send({ cmd: "trust-site" });
+      siteVerdict = null;
+      alertBox.classList.remove("on");
+    });
+    row.append(trust);
+    if (imitates) {
+      const go = el("button", "btn go", `Go to ${imitates}`);
+      go.addEventListener("click", () => location.assign(`https://${imitates}/`));
+      row.append(go);
+    } else {
+      const ok = el("button", "btn primary", "Got it");
+      ok.addEventListener("click", () => alertBox.classList.remove("on"));
+      row.append(ok);
+    }
+    alertBox.append(title, p, row);
+    alertBox.classList.add("on");
+  }
 
   function showBar(kind, username, host) {
     mount();

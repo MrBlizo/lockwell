@@ -141,6 +141,8 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
                 Request::FillCard { origin, item_id } => fill_card(st, &origin, &item_id),
                 Request::ListIdentities => list_identities(st),
                 Request::FillIdentity { origin, item_id } => fill_identity(st, &origin, &item_id),
+                Request::SiteCheck { origin } => site_check(st, &origin),
+                Request::CheckPassword { origin, password } => check_password(st, &origin, &Zeroizing::new(password)),
                 Request::Status | Request::Pair { .. } | Request::Launch => unreachable!(),
             }
         }
@@ -212,6 +214,61 @@ fn matches(st: &AppState, origin: &str) -> Response {
             .collect();
         items.sort_by(|a, b| b.exact.cmp(&a.exact).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
         Response::Matches { items }
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+/// The sites (registrable domains) a login is saved for.
+fn login_sites(i: &lockwell_core::vault::Item) -> Vec<String> {
+    let mut sites: Vec<String> = i.urls().iter().filter_map(|u| matching::parse(u)).map(|o| matching::site(&o.host)).collect();
+    sites.dedup();
+    sites
+}
+
+/// The site `page_host` imitates, among those of saved logins, unless the page
+/// has a login of its own.
+fn imitated_site(v: &lockwell_core::vault::Vault, origin: &str, page_host: &str) -> Option<String> {
+    let logins: Vec<_> = v.active_items().filter(|i| i.kind == ItemKind::Login).collect();
+    if logins.iter().any(|i| matching::best_match(i.urls().iter().map(String::as_str), origin).is_some()) {
+        return None;
+    }
+    let sites: Vec<String> = logins.iter().flat_map(|i| login_sites(i)).collect();
+    lockwell_core::phishing::imitated(page_host, sites.iter().map(String::as_str)).map(str::to_string)
+}
+
+fn site_check(st: &AppState, origin: &str) -> Response {
+    let Some(page) = matching::parse(origin) else { return Response::SiteCheck { imitates: None } };
+    st.with_vault_ro(|v| Response::SiteCheck { imitates: imitated_site(v, origin, &page.host) })
+        .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn check_password(st: &AppState, origin: &str, password: &str) -> Response {
+    let Some(page) = matching::parse(origin) else { return Response::PasswordCheck { elsewhere: vec![], imitates: None } };
+    if password.chars().count() < 6 {
+        return Response::PasswordCheck { elsewhere: vec![], imitates: None };
+    }
+    st.with_vault_ro(|v| {
+        let owners: Vec<_> = v
+            .active_items()
+            .filter(|i| i.kind == ItemKind::Login && !i.field_value("password").is_empty())
+            .filter(|i| bool::from(subtle::ConstantTimeEq::ct_eq(i.field_value("password").as_bytes(), password.as_bytes())))
+            .collect();
+        // Typed where it belongs (or on one of several sites sharing it): fine.
+        if owners.is_empty() || owners.iter().any(|i| matching::best_match(i.urls().iter().map(String::as_str), origin).is_some()) {
+            return Response::PasswordCheck { elsewhere: vec![], imitates: None };
+        }
+        let mut elsewhere: Vec<String> = owners.iter().flat_map(|i| login_sites(i)).collect();
+        elsewhere.sort();
+        elsewhere.dedup();
+        if elsewhere.is_empty() {
+            // Saved without a website: say which login it is.
+            elsewhere = owners.iter().map(|i| i.title.clone()).collect();
+        }
+        elsewhere.truncate(3);
+        let imitates = lockwell_core::phishing::imitated(&page.host, elsewhere.iter().map(String::as_str))
+            .map(str::to_string)
+            .or_else(|| imitated_site(v, origin, &page.host));
+        Response::PasswordCheck { elsewhere, imitates }
     })
     .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
 }
@@ -540,6 +597,53 @@ mod tests {
         })
         .unwrap();
         assert!(n.borrow().iter().filter(|x| *x == "changed").count() >= 2);
+    }
+
+    #[test]
+    fn imitation_sites_and_passwords_typed_elsewhere() {
+        let key = [7u8; 32];
+        let st = paired_state(&key);
+        let n = RefCell::new(vec![]);
+        {
+            let mut guard = st.vault.lock().unwrap();
+            let v = guard.as_mut().unwrap();
+            let mut login = lockwell_core::vault::Item::default();
+            login.vault_id = v.vaults[0].id.clone();
+            login.title = "PayPal".into();
+            login.fields = template(ItemKind::Login);
+            for f in login.fields.iter_mut() {
+                match f.key.as_str() {
+                    "password" => f.value = "correct horse".into(),
+                    "url" => f.value = "https://www.paypal.com/signin".into(),
+                    _ => {}
+                }
+            }
+            v.add_item(login);
+        }
+        let check = |origin: &str| send(&st, Some(&key), Request::SiteCheck { origin: origin.into() }, &n);
+        assert_eq!(check("https://paypa1.com"), Response::SiteCheck { imitates: Some("paypal.com".into()) });
+        assert_eq!(check("https://paypal.com.verify-account.net"), Response::SiteCheck { imitates: Some("paypal.com".into()) });
+        assert_eq!(check("https://www.paypal.com"), Response::SiteCheck { imitates: None });
+        assert_eq!(check("https://news.example.org"), Response::SiteCheck { imitates: None });
+
+        let typed = |origin: &str, pw: &str| {
+            send(&st, Some(&key), Request::CheckPassword { origin: origin.into(), password: pw.into() }, &n)
+        };
+        assert_eq!(
+            typed("https://paypa1.com", "correct horse"),
+            Response::PasswordCheck { elsewhere: vec!["paypal.com".into()], imitates: Some("paypal.com".into()) }
+        );
+        assert_eq!(
+            typed("https://forum.example.org", "correct horse"),
+            Response::PasswordCheck { elsewhere: vec!["paypal.com".into()], imitates: None }
+        );
+        let fine = Response::PasswordCheck { elsewhere: vec![], imitates: None };
+        assert_eq!(typed("https://login.paypal.com", "correct horse"), fine);
+        assert_eq!(typed("https://paypa1.com", "something else"), fine);
+        assert_eq!(typed("https://paypa1.com", "short"), fine);
+
+        st.lock_now();
+        assert!(matches!(check("https://paypa1.com"), Response::Error { code: ErrorCode::Locked, .. }));
     }
 
     #[test]
