@@ -53,7 +53,10 @@ jobs:
         run: |
           # Packed for upload to Partner Center, which signs it; not for installing directly.
           $v = "${{ github.event.release.tag_name }}".TrimStart("v")
-          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64" -Directory | Sort-Object Name -Descending | Select-Object -First 1
+          # The newest Windows SDK that has both tools (older ones on the runner may lack makepri).
+          $sdk = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\makepri.exe" |
+            Where-Object { Test-Path (Join-Path $_.DirectoryName "makeappx.exe") } |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1 | ForEach-Object { $_.Directory }
           if (-not $sdk) { throw "The Windows SDK (makeappx, makepri) wasn't found on the runner." }
           $pkg = "build-msix"
           New-Item -ItemType Directory -Force -Path "$pkg\Assets", dist | Out-Null
