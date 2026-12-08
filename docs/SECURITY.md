@@ -15,8 +15,10 @@ exactly what its vault file looks like, and what it does **not** protect against
 | Secrets left on the clipboard | Copies are cleared after 30 s (configurable 5–600 s) if nothing else was copied since, and are marked so Windows keeps them out of clipboard history, cloud clipboard and clipboard monitors. |
 | Someone guessing master passwords in the app | After 3 wrong passwords in a row, each further try waits longer (5 s, 10 s, 20 s … up to 5 minutes), and the count survives a restart. This only slows guessing *through Lockwell*; against a copy of the file, the Argon2id cost is the protection. |
 | Screenshots, screen recording and screen sharing | Lockwell's windows are excluded from capture (`WDA_EXCLUDEFROMCAPTURE`), so they appear blank. On by default; Settings → Privacy. It can't stop a camera pointed at the screen. |
+| Phishing pages | Lockwell only fills a login on the site it was saved for. The extension also warns when a page's address imitates a site with a saved login (look-alike letters, typos, the brand inside another domain) and when a password saved for another site is typed by hand, and never offers to save a login on an imitating page (section 8). |
+| An older copy of the vault put back (sync folder or backup) | Each computer remembers the highest vault revision it has seen. A lower revision is merged as a conflict copy (newer data wins) and saved again, and the person is told (section 7). |
 | Walking away from an unlocked computer | Auto-lock after 5 idle minutes (system-wide idle time), when Windows locks or goes to sleep, and optionally when the window is minimised. Locking drops every key and decrypted item. |
-| Leaks through logs, telemetry or the network | No telemetry, analytics or crash reporting. Lockwell makes three kinds of network request (all https), each with its own switch in Settings: the opt-in breach check (section 9), which sends 5 hex characters of a SHA-1 hash per password and nothing else; website icons (section 10), fetched from each login's own website; and update checks against GitHub (section 11). The window's content-security policy only allows talking to Lockwell itself. Nothing decrypted is logged or written to disk. |
+| Leaks through logs, telemetry or the network | No telemetry, analytics or crash reporting. Lockwell makes three kinds of network request (all https), each with its own switch in Settings: the opt-in breach check (section 9), which sends 5 hex characters of a SHA-1 hash per password and nothing else; website icons (section 10), fetched from each login's own website; and update checks against GitHub (section 11). The project's daily usage figure is GitHub's own download count of the update file (section 11); nothing else is sent for it. The window's content-security policy only allows talking to Lockwell itself. Nothing decrypted is logged or written to disk. |
 | An old password still opening the vault after it's changed | Changing the master password replaces the vault key, re-encrypts every item, deletes the automatic backups (which are locked with the old password) and turns Windows Hello unlock off. |
 | Other websites, programs or browsers asking for logins | The browser bridge (section 8) only answers Lockwell's own extension, through a pipe only your Windows user can open, after you've approved that browser with a 6-digit code. It only returns logins saved for the page's site, never an https login to an http page, and nothing while Lockwell is locked. |
 | The user interface asking for more than it needs | The window never receives keys. Item lists and details carry only non-secret fields; a password, card number, PIN or one-time-code secret is sent only when the person presses *Reveal*, one field at a time, and hidden again after 30 s. Copying is done in Rust, so a copied secret never passes through the window at all. Editing an item leaves untouched secrets in Rust ("keep" markers). |
@@ -171,10 +173,15 @@ locked, no fill for the wrong site, save-or-update with history.
   30 s, and apps that ignore the exclusion formats may still record it.
 * **Unlocked means decrypted.** While unlocked, all items are decrypted in Lockwell's memory (not
   only the one being viewed), and the OS may page that memory to disk.
-* **Whole-file rollback.** Swapping the whole vault file for an older, genuine version (e.g. one
-  of the backups) is not detected; the manifest only detects changes *within* a file.
-* **CSV import files are plain text.** Lockwell reads them into memory and never writes them, but
-  the file you exported from another app stays on disk until you delete it.
+* **Rollback on a computer that hasn't seen the newer vault.** An older copy is noticed by
+  computers that have seen a newer revision (section 7). A computer opening the vault for the first
+  time has nothing to compare with, and someone who can change files in Lockwell's own folder
+  (`%APPDATA%\Lockwell`) can reset what a computer remembers; they could also read its memory
+  (first point).
+* **Import and export files are plain text.** CSV and CXF files hold every secret readably.
+  Lockwell reads imports into memory and never writes them; a CXF export is written where you
+  choose, after a warning. Delete such files when you're done. KeePass files stay encrypted and are
+  only opened in memory.
 * **No recovery.** Forgetting the master password means the vault cannot be opened; there is no
   recovery key or back door.
 * **Weak master passwords.** Argon2id slows guessing; it can't save a password that's easy to guess.
@@ -201,6 +208,14 @@ locked, no fill for the wrong site, save-or-update with history.
   side are kept; when both changed the same item, the newer one wins and the other's password goes
   into its history; an item deleted on one side but edited on the other is kept. OneDrive conflict
   copies (`vault-<PC>.lockwell`) are merged the same way and renamed to `.merged`.
+* **Older copies.** Every save raises the vault's revision, kept in the authenticated manifest.
+  Each computer records the highest revision it has seen of each vault (`revisions.json` in
+  Lockwell's own folder, never in the sync folder). A file with a lower revision is a genuine but
+  older copy: its "changes" aren't trusted; it is merged like a conflict copy (the newer version of
+  each item wins), the vault is saved again, and the person is told. When the vault is outside
+  Lockwell's folder, Lockwell also keeps the newest copy it has seen there
+  (`latest-copy.lockwell`, encrypted like the vault), so an older copy found at unlock is repaired
+  from it. Without that copy, the person is warned once and carries on from the older vault.
 * **A vault from someone else is refused.** A file with a different vault UUID is never merged. If
   the master password was changed on another PC, this PC's key no longer opens the file, so
   Lockwell locks and asks for the new password.
@@ -221,11 +236,18 @@ locked, no fill for the wrong site, save-or-update with history.
 extension (service worker) ──native messaging──► lockwell-host.exe ──named pipe──► Lockwell
 ```
 
-* **Registration.** *Settings → Browser extension → Connect browsers* writes
+* **Registration.** *Settings → Browser extension → Connect browsers* (or *Add to …*) writes
   `%LOCALAPPDATA%\Lockwell\bridge\app.lockwell.bridge.json` and points the per-user registry keys
-  of Chrome (also read by Opera and Vivaldi), Edge, Brave and Chromium at it. The manifest only
+  of Chrome (also read by Opera and Vivaldi), Edge, Brave and Chromium at it. That manifest only
   allows the extension ID `ddppgodcedjmhffgfempfginfmjjhfdo` (fixed by the public key in the
-  extension's manifest).
+  extension's manifest). Firefox gets `app.lockwell.bridge.firefox.json` under its own key, which
+  only allows the add-on id `lockwell@mrblizo.github.io`; Firefox only installs that add-on signed
+  by Mozilla.
+* **The extension folder.** Lockwell carries the extension inside its own executable and writes it
+  to `%LOCALAPPDATA%\Lockwell\extension` when it starts, so a copy loaded from there ("Load
+  unpacked") is replaced together with the signed app update; the extension reloads itself when
+  Lockwell reports a newer version. Anyone who can write to that folder could change the extension,
+  but they run as you and could change the browser too (section 6, first point).
 * **The pipe** is `\\.\pipe\lockwell-bridge-<your SID>`. Its security descriptor grants access to
   your Windows account only, remote clients are rejected, and Lockwell creates it with
   `FILE_FLAG_FIRST_PIPE_INSTANCE`, so it notices if another program took the name first. Lockwell
@@ -239,7 +261,10 @@ extension (service worker) ──native messaging──► lockwell-host.exe ─
   matching login; to save or update a login it saw submitted (you click *Save* on the page first);
   a generated password (using your generator settings); and the cards and identities in the
   vault, listed with title, cardholder or name and a card's last four digits only, until you pick
-  one. A card is only handed out for an https page. The page's site is taken from the browser, never from the page.
+  one. A card is only handed out for an https page. Since 1.4 also: whether the page imitates a site
+  with a saved login (host names only); whether a password typed by hand belongs to a login for
+  another site (the answer names that site, nothing else; at most 12 checks a minute per tab); and
+  the passkey requests of section 12. The page's site is taken from the browser, never from the page.
 * **Matching** uses the Public Suffix List: same host, or same registrable domain
   (`login.example.co.uk` ↔ `www.example.co.uk`), never across different registrants of a shared
   suffix (`a.github.io` ↔ `b.github.io`), never https → http, and a saved port must match.
@@ -274,8 +299,14 @@ sent, and the results are not stored.
 ## 11. Updates
 
 * Lockwell checks `https://github.com/MrBlizo/lockwell/releases/latest/download/latest.json`
-  a few seconds after it starts (Settings → Updates → Check for updates automatically), or when you
-  click Check for updates. Nothing is downloaded or installed until you click Install and restart.
+  a few seconds after it starts and once a day while it stays open (Settings → Updates → Check for
+  updates automatically), or when you click Check for updates. Nothing is downloaded or installed
+  until you click Install and restart.
+* **Usage counting.** GitHub counts downloads of each release file. A scheduled workflow
+  (`.github/workflows/usage.yml`) records the daily change in the count for `latest.json` (and for
+  the Firefox add-on's `firefox-updates.json`) on the `stats` branch. That is the project's only
+  usage figure: it says how many update checks happened, not who made them, and Lockwell sends
+  nothing extra for it. Turning off automatic update checks also takes a computer out of the count.
 * The release workflow signs each installer with a minisign key held only by the maintainer (a
   GitHub Actions secret). The public key is built into Lockwell; the downloaded installer is
   refused unless its signature verifies. Before the installer runs, Lockwell locks itself, so no
@@ -284,3 +315,32 @@ sent, and the results are not stored.
   a tampered installer, but someone who could change `latest.json` could offer an *older* signed
   release. Tauri's `requireSignedVersion` option closes that gap and should be turned on once every
   release carries a signed version.
+
+## 12. Passkeys
+
+* **How requests reach Lockwell.** `webauthn.js` runs in the page (top frame only) and wraps
+  `navigator.credentials.create()` and `.get()` for public-key requests. It passes them to the
+  extension's content script, which shows its own prompt in its closed shadow root and acts only on
+  trusted clicks. *Use another device*, a Lockwell that isn't running, unlocked or paired, or any
+  failure, hands the request to the browser's own `create()`/`get()` unchanged. The private key is
+  never in the page or the extension.
+* **The site's identity** comes from the browser (the tab's URL), never from the page. The page
+  must be https (or http on `localhost`), and the requested relying-party id must be the page's
+  host or a registrable domain above it, never a public suffix (`github.io` is refused for
+  `a.github.io`). A passkey is only listed or used for pages whose relying-party id equals its own.
+* **Keys.** ES256 (P-256) only: a page that doesn't accept ES256 gets `NotSupportedError`. Keys
+  come from the OS random generator, are stored as PKCS#8 inside the encrypted item, and are hidden
+  from debug output. Credential ids are 16 random bytes. `excludeCredentials` is honoured
+  (`InvalidStateError`).
+* **What the website gets** is what a hardware authenticator returns: client data with the
+  browser-reported origin, authenticator data with the relying-party id hash, attestation "none"
+  with Lockwell's AAGUID, and ECDSA signatures over authenticator data ‖ SHA-256(client data).
+  Flags: user present and user verified (Lockwell is unlocked, and the person clicked), backup
+  eligible and backed up (the passkey syncs with the vault). The signature counter stays 0, as
+  with other synced passkeys. Checked against the py_webauthn server library and end to end in
+  Chrome (`crates/core/examples/passkey_sim.rs`).
+* **Where they live.** A passkey is added to the login for its site and account, or to a new login.
+  Editing the login keeps it; duplicating doesn't copy it. Removing one in Lockwell doesn't remove
+  the public key the website holds; the item view says so. CXF export includes passkeys (their
+  counter is 0, so they can move); CXF import accepts P-256 passkeys only.
+
