@@ -12,6 +12,7 @@ pub mod hello;
 pub mod icons;
 pub mod net;
 pub mod quick;
+pub mod rollback;
 pub mod platform;
 pub mod store;
 pub mod updates;
@@ -90,7 +91,7 @@ fn serve(app: AppHandle, mut conn: lockwell_winpipe::Connection) {
                         }
                     }
                     crate::bridge::Notice::VaultChanged => {
-                        let _ = app.emit("vault-changed", ());
+                        let _ = app.emit("vault-changed", "browser");
                     }
                     crate::bridge::Notice::CopySecret(text) => {
                         let _ = app.state::<AppState>().copy(&app, &text);
@@ -336,9 +337,13 @@ fn start_sync(app: AppHandle) {
             let st = app.state::<AppState>();
             match st.sync_now() {
                 commands::SyncOutcome::Changed => {
-                    let _ = tauri::Emitter::emit(&app, "vault-changed", ());
+                    let _ = tauri::Emitter::emit(&app, "vault-changed", "sync");
                 }
                 commands::SyncOutcome::KeyChanged => commands::lock_and_notify(&app, "changed-elsewhere"),
+                commands::SyncOutcome::RolledBack => {
+                    let _ = tauri::Emitter::emit(&app, "vault-changed", "sync");
+                    let _ = tauri::Emitter::emit(&app, "vault-notice", commands::ROLLED_BACK);
+                }
                 commands::SyncOutcome::Nothing => {}
             }
         })
