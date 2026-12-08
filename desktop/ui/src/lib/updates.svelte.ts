@@ -4,6 +4,7 @@ import { api, errText, type UpdateInfo } from "./api";
 export const updates = $state({
   version: "",
   enabled: false,
+  store: false,
   available: null as UpdateInfo | null,
   dismissed: false,
   checking: false,
@@ -16,6 +17,7 @@ export async function loadUpdateStatus() {
     const s = await api.updateStatus();
     updates.version = s.version;
     updates.enabled = s.enabled;
+    updates.store = !!s.store;
   } catch {
     // Older back end or demo: no updates.
   }

@@ -341,3 +341,21 @@ sent, and the results are not stored.
   the public key the website holds; the item view says so. CXF export includes passkeys (their
   counter is 0, so they can move); CXF import accepts P-256 passkeys only.
 
+
+## 13. The Microsoft Store version
+
+The Store version is the same program, packaged as MSIX and signed by Microsoft. A packaged app's
+writes to `%APPDATA%`, `%LOCALAPPDATA%` and `HKEY_CURRENT_USER` go to a private copy that Windows
+deletes on uninstall and that browsers can't see, so when Lockwell detects it is packaged
+(`GetCurrentPackageFullName`, `desktop/src/packaged.rs`):
+
+* its data folder is `%USERPROFILE%\.lockwell`, which isn't redirected and survives uninstalling.
+  The first time, an existing `%APPDATA%\Lockwell` is copied there (never over an existing vault);
+* the browser manifest and the extension folder are written under the same folder;
+* the browser registry keys are written by Windows' `reg.exe`, started from a `cmd.exe` created
+  with the "descendants outside the desktop app runtime" policy, so they land in the real registry.
+  The manifest path passed to it is refused if it contains quotes, `%` or line breaks;
+* Lockwell's own updater is off: the Store updates the app. After an update the host lives in a
+  new folder, so Lockwell rewrites the browser manifest at start.
+
+The package asks only for `internetClient` and `runFullTrust` (a desktop app).

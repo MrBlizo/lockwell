@@ -26,6 +26,9 @@ pub fn bundled_version() -> String {
 }
 
 pub fn folder() -> PathBuf {
+    if crate::packaged::is_packaged() {
+        return crate::packaged::outside_dir().join("extension");
+    }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join("Lockwell").join("extension")
 }

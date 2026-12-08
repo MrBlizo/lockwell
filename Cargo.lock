@@ -2486,7 +2486,7 @@ dependencies = [
 
 [[package]]
 name = "lockwell"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "base64 0.22.1",
  "lockwell-core",
@@ -2511,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "lockwell-core"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -2539,7 +2539,7 @@ dependencies = [
 
 [[package]]
 name = "lockwell-host"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "lockwell-core",
  "lockwell-winpipe",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "lockwell-winpipe"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "windows-sys 0.59.0",
 ]

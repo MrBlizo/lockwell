@@ -39,6 +39,9 @@ pub fn host_path() -> Option<PathBuf> {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 fn manifest_path() -> PathBuf {
+    if crate::packaged::is_packaged() {
+        return crate::packaged::outside_dir().join("bridge").join(format!("{HOST_NAME}.json"));
+    }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join("Lockwell").join("bridge").join(format!("{HOST_NAME}.json"))
 }
@@ -131,6 +134,17 @@ pub fn register() -> Result<(), String> {
     let host = host_path().ok_or("lockwell-host.exe wasn't found next to Lockwell. Reinstall Lockwell.")?;
     let manifest = manifest_path();
     crate::store::write_atomic(&manifest, manifest_json(&host).as_bytes()).map_err(|e| format!("Couldn't write the browser manifest: {e}"))?;
+    if crate::packaged::is_packaged() {
+        // The Store version's own registry writes stay private to it; Windows'
+        // reg.exe, started outside the package, writes where browsers look.
+        let value = crate::packaged::quote(&manifest.display().to_string())?;
+        let line = BROWSERS
+            .iter()
+            .map(|(_, key)| format!(r#"reg add "HKCU\{key}\{HOST_NAME}" /ve /t REG_SZ /d {value} /f"#))
+            .collect::<Vec<_>>()
+            .join(" && ");
+        return crate::packaged::run_outside(&line);
+    }
     for (_, key) in BROWSERS {
         reg::set_default(&format!(r"{key}\{HOST_NAME}"), &manifest.display().to_string())?;
     }
@@ -139,10 +153,27 @@ pub fn register() -> Result<(), String> {
 
 #[cfg(windows)]
 pub fn unregister() {
-    for (_, key) in BROWSERS {
-        reg::delete(&format!(r"{key}\{HOST_NAME}"));
+    if crate::packaged::is_packaged() {
+        let line = BROWSERS.iter().map(|(_, key)| format!(r#"reg delete "HKCU\{key}\{HOST_NAME}" /f"#)).collect::<Vec<_>>().join(" & ");
+        let _ = crate::packaged::run_outside(&format!("{line} & exit /b 0"));
+    } else {
+        for (_, key) in BROWSERS {
+            reg::delete(&format!(r"{key}\{HOST_NAME}"));
+        }
     }
     let _ = std::fs::remove_file(manifest_path());
+}
+
+/// Rewrite the browser manifest if Lockwell is registered, so it names the
+/// host in Lockwell's current folder (a Store update moves it).
+pub fn refresh_manifest() {
+    let manifest = manifest_path();
+    if let (true, Some(host)) = (manifest.exists(), host_path()) {
+        let json = manifest_json(&host);
+        if std::fs::read_to_string(&manifest).ok().as_deref() != Some(json.as_str()) {
+            let _ = crate::store::write_atomic(&manifest, json.as_bytes());
+        }
+    }
 }
 
 #[cfg(not(windows))]

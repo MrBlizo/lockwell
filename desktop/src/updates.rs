@@ -29,7 +29,8 @@ pub struct UpdateInfo {
 }
 
 pub fn enabled() -> bool {
-    !PUBKEY.trim().is_empty()
+    // The Microsoft Store updates its own copy of Lockwell.
+    !PUBKEY.trim().is_empty() && !crate::packaged::is_packaged()
 }
 
 /// Ask GitHub whether a newer version exists.
@@ -60,11 +61,13 @@ pub struct UpdateStatus {
     pub version: String,
     /// Whether this build can update itself.
     pub enabled: bool,
+    /// Installed from the Microsoft Store, which updates it.
+    pub store: bool,
 }
 
 #[tauri::command]
 pub fn update_status(app: AppHandle) -> UpdateStatus {
-    UpdateStatus { version: app.package_info().version.to_string(), enabled: enabled() }
+    UpdateStatus { version: app.package_info().version.to_string(), enabled: enabled(), store: crate::packaged::is_packaged() }
 }
 
 #[tauri::command]

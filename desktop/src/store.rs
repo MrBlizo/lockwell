@@ -22,7 +22,17 @@ pub fn default_dir() -> PathBuf {
         return PathBuf::from(dir);
     }
     let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    base.join("Lockwell")
+    let classic = base.join("Lockwell");
+    // The Store version: a folder Windows doesn't delete with the app (see packaged.rs).
+    if crate::packaged::is_packaged() {
+        let dir = crate::packaged::outside_dir();
+        static ADOPTED: std::sync::Once = std::sync::Once::new();
+        ADOPTED.call_once(|| {
+            let _ = crate::packaged::adopt_old_data(&classic, &dir);
+        });
+        return dir;
+    }
+    classic
 }
 
 pub fn vault_path(dir: &Path) -> PathBuf {
