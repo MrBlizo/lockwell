@@ -1298,6 +1298,22 @@ pub async fn browsers_register(state: State<'_, AppState>) -> Res<browsers::Brid
     Ok(browsers::status(e))
 }
 
+/// Browsers installed on this computer, for "Add to browser".
+#[tauri::command]
+pub async fn browsers_installed() -> Res<Vec<crate::extension::Browser>> {
+    Ok(crate::extension::installed())
+}
+
+/// Set the extension up for one browser (and let browsers find Lockwell).
+#[tauri::command]
+pub async fn extension_add(state: State<'_, AppState>, browser: String) -> Res<crate::extension::Setup> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    browsers::register()?;
+    crate::extension::add_to(&browser, env!("CARGO_PKG_VERSION"))
+}
+
 #[tauri::command]
 pub async fn browsers_unregister(state: State<'_, AppState>) -> Res<browsers::BridgeStatus> {
     browsers::unregister();

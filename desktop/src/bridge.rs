@@ -98,13 +98,15 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
     let paired = key.as_ref().and_then(|k| paired_index(st, k));
 
     match env.msg.req {
-        Request::Status | Request::Launch => Response::Status { state: state_of(st), paired: paired.is_some() },
+        Request::Status | Request::Launch => {
+            Response::Status { state: state_of(st), paired: paired.is_some(), extension_version: Some(crate::extension::bundled_version()) }
+        }
         Request::Pair { client } => {
             let Some(key) = key else {
                 return Response::error(ErrorCode::BadRequest, "A pairing key is missing.");
             };
             if paired.is_some() {
-                return Response::Status { state: state_of(st), paired: true };
+                return Response::Status { state: state_of(st), paired: true, extension_version: Some(crate::extension::bundled_version()) };
             }
             pair(st, &key, &client, notify)
         }
@@ -636,7 +638,7 @@ mod tests {
         assert!(matches!(send(&st, Some(&key), Request::Pair { client: "C".into() }, &n), Response::Pending { .. }));
         let id = n.borrow().last().unwrap().trim_start_matches("pair:").to_string();
         decide(&st, &id, true).unwrap();
-        assert_eq!(send(&st, Some(&key), Request::Status, &n), Response::Status { state: BridgeState::Unlocked, paired: true });
+        assert_eq!(send(&st, Some(&key), Request::Status, &n), Response::Status { state: BridgeState::Unlocked, paired: true, extension_version: Some(env!("CARGO_PKG_VERSION").into()) });
         // Only the hash is kept.
         assert!(!st.settings().paired_browsers[0].key_hash.contains("030303"));
     }

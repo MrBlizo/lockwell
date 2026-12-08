@@ -24,6 +24,8 @@ pub const PROTOCOL_VERSION: u32 = 1;
 pub const HOST_NAME: &str = "app.lockwell.bridge";
 /// The extension's ID (fixed by the public key in its manifest).
 pub const EXTENSION_ID: &str = "ddppgodcedjmhffgfempfginfmjjhfdo";
+/// The Firefox extension's id (`browser_specific_settings.gecko.id`).
+pub const FIREFOX_EXTENSION_ID: &str = "lockwell@mrblizo.github.io";
 /// Largest frame either side accepts (Chrome allows 1 MB towards the host).
 pub const MAX_FRAME: usize = 1024 * 1024;
 
@@ -139,7 +141,14 @@ pub struct MatchItem {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Response {
-    Status { state: AppState, paired: bool },
+    Status {
+        state: AppState,
+        paired: bool,
+        /// The extension version built into the app; an extension loaded from
+        /// Lockwell's folder reloads itself when it differs.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extension_version: Option<String>,
+    },
     /// Waiting for the person to approve this browser in Lockwell.
     Pending { code: String },
     Matches { items: Vec<MatchItem> },
@@ -201,7 +210,7 @@ impl Response {
 
 /// The extension origins the desktop app answers.
 pub fn allowed_extension(origin: &str) -> bool {
-    origin.trim_end_matches('/') == format!("chrome-extension://{EXTENSION_ID}")
+    origin.trim_end_matches('/') == format!("chrome-extension://{EXTENSION_ID}") || origin == FIREFOX_EXTENSION_ID
 }
 
 /// The named pipe the desktop app listens on, one per Windows user (by SID).
@@ -279,7 +288,7 @@ mod tests {
     fn messages_have_stable_json() {
         let e: Envelope = serde_json::from_str(r#"{"v":1,"key":"k","req":{"type":"fill","origin":"https://a.com","item_id":"x"}}"#).unwrap();
         assert!(matches!(e.req, Request::Fill { .. }));
-        let r = serde_json::to_string(&Response::Status { state: AppState::Locked, paired: true }).unwrap();
+        let r = serde_json::to_string(&Response::Status { state: AppState::Locked, paired: true, extension_version: None }).unwrap();
         assert_eq!(r, r#"{"type":"status","state":"locked","paired":true}"#);
         let r = serde_json::to_string(&Response::error(ErrorCode::NotPaired, "x")).unwrap();
         assert_eq!(r, r#"{"type":"error","code":"not_paired","message":"x"}"#);

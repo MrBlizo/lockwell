@@ -38,11 +38,31 @@ function native(req) {
             });
             return;
           }
+          if (res?.type === "status") keepUpToDate(res.extension_version);
           resolve(res || { type: "error", code: "internal", message: "No answer from Lockwell." });
         });
       }),
   );
 }
+
+// An extension loaded from Lockwell's own folder ("Load unpacked") picks up the
+// newer copy Lockwell writes there after an update by reloading itself. At most
+// once an hour per version, so a copy loaded from somewhere else doesn't loop.
+async function keepUpToDate(bundled) {
+  const mine = chrome.runtime.getManifest().version;
+  if (!bundled || bundled === mine || !chrome.management?.getSelf) return;
+  try {
+    const self = await chrome.management.getSelf();
+    if (self.installType !== "development") return;
+    const { reloadedFor } = await chrome.storage.local.get("reloadedFor");
+    if (reloadedFor?.version === bundled && Date.now() - reloadedFor.at < 3_600_000) return;
+    await chrome.storage.local.set({ reloadedFor: { version: bundled, at: Date.now() } });
+    chrome.runtime.reload();
+  } catch {
+    // Not available in this browser: the person reloads it themselves.
+  }
+}
+chrome.runtime.onStartup?.addListener(() => native({ type: "status" }));
 
 function browserName() {
   const brands = (navigator.userAgentData?.brands || []).map((b) => b.brand);

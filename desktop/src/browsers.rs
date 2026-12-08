@@ -1,10 +1,11 @@
-//! Registering `lockwell-host.exe` with browsers (Chrome "native messaging").
+//! Registering `lockwell-host.exe` with browsers ("native messaging").
 //!
-//! Writes a small manifest to %LOCALAPPDATA%\Lockwell\bridge\ and points each
-//! browser's per-user registry key at it. Nothing is written for other users
-//! and no administrator rights are needed. Opera and Vivaldi read Chrome's key.
+//! Writes small manifests to %LOCALAPPDATA%\Lockwell\bridge\ and points each
+//! browser's per-user registry key at them. Nothing is written for other users
+//! and no administrator rights are needed. Opera and Vivaldi read Chrome's key;
+//! Firefox has its own key and a manifest that names the Firefox extension.
 
-use lockwell_core::bridge::{EXTENSION_ID, HOST_NAME};
+use lockwell_core::bridge::{EXTENSION_ID, FIREFOX_EXTENSION_ID, HOST_NAME};
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -14,7 +15,10 @@ pub const BROWSERS: &[(&str, &str)] = &[
     ("Microsoft Edge", r"Software\Microsoft\Edge\NativeMessagingHosts"),
     ("Brave", r"Software\BraveSoftware\Brave-Browser\NativeMessagingHosts"),
     ("Chromium", r"Software\Chromium\NativeMessagingHosts"),
+    (FIREFOX, r"Software\Mozilla\NativeMessagingHosts"),
 ];
+
+const FIREFOX: &str = "Firefox";
 
 #[derive(Serialize, Debug, Clone)]
 pub struct BrowserStatus {
@@ -38,9 +42,10 @@ pub fn host_path() -> Option<PathBuf> {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn manifest_path() -> PathBuf {
+fn manifest_path(browser: &str) -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    base.join("Lockwell").join("bridge").join(format!("{HOST_NAME}.json"))
+    let name = if browser == FIREFOX { format!("{HOST_NAME}.firefox.json") } else { format!("{HOST_NAME}.json") };
+    base.join("Lockwell").join("bridge").join(name)
 }
 
 pub fn manifest_json(host: &std::path::Path) -> String {
@@ -50,6 +55,18 @@ pub fn manifest_json(host: &std::path::Path) -> String {
         "path": host.display().to_string(),
         "type": "stdio",
         "allowed_origins": [format!("chrome-extension://{EXTENSION_ID}/")],
+    }))
+    .unwrap_or_default()
+}
+
+/// Firefox's manifest names extensions by id instead of origin.
+pub fn firefox_manifest_json(host: &std::path::Path) -> String {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "name": HOST_NAME,
+        "description": "Lockwell browser bridge",
+        "path": host.display().to_string(),
+        "type": "stdio",
+        "allowed_extensions": [FIREFOX_EXTENSION_ID],
     }))
     .unwrap_or_default()
 }
@@ -110,7 +127,6 @@ mod reg {
 
 #[cfg(windows)]
 pub fn status(error: Option<String>) -> BridgeStatus {
-    let manifest = manifest_path().display().to_string();
     BridgeStatus {
         supported: true,
         host_found: host_path().is_some(),
@@ -118,7 +134,8 @@ pub fn status(error: Option<String>) -> BridgeStatus {
             .iter()
             .map(|(name, key)| BrowserStatus {
                 name: name.to_string(),
-                registered: reg::get_default(&format!(r"{key}\{HOST_NAME}")).is_some_and(|v| v.eq_ignore_ascii_case(&manifest)),
+                registered: reg::get_default(&format!(r"{key}\{HOST_NAME}"))
+                    .is_some_and(|v| v.eq_ignore_ascii_case(&manifest_path(name).display().to_string())),
             })
             .collect(),
         extension_id: EXTENSION_ID.into(),
@@ -129,10 +146,11 @@ pub fn status(error: Option<String>) -> BridgeStatus {
 #[cfg(windows)]
 pub fn register() -> Result<(), String> {
     let host = host_path().ok_or("lockwell-host.exe wasn't found next to Lockwell. Reinstall Lockwell.")?;
-    let manifest = manifest_path();
-    crate::store::write_atomic(&manifest, manifest_json(&host).as_bytes()).map_err(|e| format!("Couldn't write the browser manifest: {e}"))?;
-    for (_, key) in BROWSERS {
-        reg::set_default(&format!(r"{key}\{HOST_NAME}"), &manifest.display().to_string())?;
+    for (name, json) in [("", manifest_json(&host)), (FIREFOX, firefox_manifest_json(&host))] {
+        crate::store::write_atomic(&manifest_path(name), json.as_bytes()).map_err(|e| format!("Couldn't write the browser manifest: {e}"))?;
+    }
+    for (name, key) in BROWSERS {
+        reg::set_default(&format!(r"{key}\{HOST_NAME}"), &manifest_path(name).display().to_string())?;
     }
     Ok(())
 }
@@ -142,7 +160,8 @@ pub fn unregister() {
     for (_, key) in BROWSERS {
         reg::delete(&format!(r"{key}\{HOST_NAME}"));
     }
-    let _ = std::fs::remove_file(manifest_path());
+    let _ = std::fs::remove_file(manifest_path(""));
+    let _ = std::fs::remove_file(manifest_path(FIREFOX));
 }
 
 #[cfg(not(windows))]
@@ -174,5 +193,10 @@ mod tests {
         assert_eq!(v["type"], "stdio");
         assert_eq!(v["allowed_origins"][0], "chrome-extension://ddppgodcedjmhffgfempfginfmjjhfdo/");
         assert!(v["path"].as_str().unwrap().ends_with("lockwell-host.exe"));
+        let f: serde_json::Value = serde_json::from_str(&super::firefox_manifest_json(std::path::Path::new("host.exe"))).unwrap();
+        assert_eq!(f["allowed_extensions"][0], "lockwell@mrblizo.github.io");
+        assert!(f.get("allowed_origins").is_none());
+        assert!(lockwell_core::bridge::allowed_extension("lockwell@mrblizo.github.io"));
+        assert!(!lockwell_core::bridge::allowed_extension("other@example.com"));
     }
 }

@@ -7,6 +7,7 @@ pub mod bridge;
 pub mod browsers;
 pub mod attachments;
 pub mod commands;
+pub mod extension;
 pub mod guard;
 pub mod hello;
 pub mod icons;
@@ -179,6 +180,8 @@ pub fn run() {
             commands::kdf_info,
             commands::browsers_status,
             commands::browsers_register,
+            commands::browsers_installed,
+            commands::extension_add,
             commands::browsers_unregister,
             commands::browser_revoke,
             commands::pair_decide,
@@ -201,6 +204,10 @@ pub fn run() {
             updates::update_install,
         ])
         .setup(move |app| {
+            // Keep Lockwell's copy of the browser extension current (it may have just updated).
+            if !demo {
+                std::thread::spawn(extension::refresh);
+            }
             let hide_from_capture = !demo && app.state::<AppState>().settings().hide_from_capture;
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Lockwell")

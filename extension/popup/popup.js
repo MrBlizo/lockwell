@@ -34,6 +34,18 @@ async function render() {
     site.textContent = "This page";
   }
 
+  // Firefox lets people take away an extension's access to websites.
+  const sites = { origins: ["https://*/*", "http://*/*"] };
+  if (chrome.permissions?.contains && !(await chrome.permissions.contains(sites))) {
+    genBtn.hidden = true;
+    return message(
+      "Lockwell needs access to websites to fill in logins, passkeys and cards.",
+      h("button", { class: "primary", onclick: async () => {
+        if (await chrome.permissions.request(sites)) render();
+      } }, "Allow access"),
+    );
+  }
+
   const st = await send({ cmd: "status" });
   genBtn.hidden = true;
   if (st?.type === "error") {

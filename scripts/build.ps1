@@ -1,5 +1,5 @@
 # Build Lockwell for Windows: the browser host, the desktop app and its MSI installer,
-# and a zip of the browser extension.
+# and zips of the browser extension (Chrome-family and Firefox).
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 #
@@ -24,7 +24,7 @@ Push-Location desktop
 Pop-Location
 
 Write-Host "Packing the browser extension"
-Compress-Archive -Path extension\* -DestinationPath target\lockwell-extension.zip -Force
+node scripts\pack-extension.mjs target
 
 Write-Host ""
 Write-Host "Installer:  $(Get-ChildItem target\release\bundle\msi\*.msi | Select-Object -First 1)"

@@ -3,7 +3,7 @@
   import { updates, checkForUpdates, installUpdate } from "./updates.svelte";
   import { onMount } from "svelte";
   import { open, save } from "@tauri-apps/plugin-dialog";
-  import { api, errText, formatDate, relativeDays, type BridgeStatus, type CsvSource, type Settings, type Strength, type VaultMeta } from "./api";
+  import { api, errText, type InstalledBrowser, type ExtensionSetup, formatDate, relativeDays, type BridgeStatus, type CsvSource, type Settings, type Strength, type VaultMeta } from "./api";
   import { toast } from "./toast.svelte";
   import Icon from "./Icon.svelte";
   import StrengthMeter from "./StrengthMeter.svelte";
@@ -45,7 +45,28 @@
   // ---- browser extension
   let bridge = $state<BridgeStatus | null>(null);
   let bridgeBusy = $state(false);
-  onMount(async () => (bridge = await api.browsersStatus().catch(() => null)));
+  let installed = $state<InstalledBrowser[]>([]);
+  onMount(async () => {
+    bridge = await api.browsersStatus().catch(() => null);
+    installed = await api.browsersInstalled().catch(() => []);
+  });
+  // "Add to browser": the steps that are left for the person.
+  let adding = $state<null | { name: string; setup: ExtensionSetup; page: string }>(null);
+  const pages: Record<string, string> = { chrome: "chrome://extensions", edge: "edge://extensions", brave: "brave://extensions", opera: "opera://extensions", "opera-gx": "opera://extensions", vivaldi: "vivaldi://extensions" };
+  async function addTo(b: InstalledBrowser) {
+    try {
+      const setup = await api.extensionAdd(b.id);
+      bridge = await api.browsersStatus().catch(() => bridge);
+      adding = { name: b.name, setup, page: pages[b.id] ?? "" };
+    } catch (e) {
+      toast(errText(e), "error", 6000);
+    }
+  }
+  async function copyFolder() {
+    if (!adding) return;
+    await navigator.clipboard.writeText(adding.setup.folder).catch(() => {});
+    toast("Folder path copied", "ok");
+  }
   const registered = $derived(bridge?.browsers.some((b) => b.registered) ?? false);
   async function connectBrowsers() {
     bridgeBusy = true;
@@ -341,7 +362,14 @@
 
   <section class="card">
     <h2>Browser extension</h2>
-    <p class="muted">The Lockwell extension fills and saves logins in Chrome, Edge, Brave and Opera GX. It talks only to Lockwell on this computer, gets logins only for the site you're on, and nothing while Lockwell is locked.</p>
+    <p class="muted">The Lockwell extension fills and saves logins, passkeys, cards and addresses in Chrome, Edge, Brave, Opera, Vivaldi and Firefox. It talks only to Lockwell on this computer, gets logins only for the site you're on, and nothing while Lockwell is locked.</p>
+    {#if installed.length}
+      <div class="add-browsers">
+        {#each installed as b (b.id)}
+          <button class="btn" onclick={() => addTo(b)} disabled={demo}><Icon name="browser" size={16} /> Add to {b.name}</button>
+        {/each}
+      </div>
+    {/if}
     <label class="row">
       <div><strong>Allow browser extensions</strong><div class="muted">Turn off to stop every browser from reaching Lockwell.</div></div>
       <span class="toggle"><input type="checkbox" checked={settings.browser_integration} onchange={(e) => update({ browser_integration: e.currentTarget.checked })} /><span></span></span>
@@ -619,6 +647,33 @@
   </div>
 {/if}
 
+{#if adding}
+  <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (adding = null)}>
+    <div class="dialog glass add-dialog" role="dialog" aria-modal="true">
+      {#if adding.setup.firefox}
+        <h2>Add Lockwell to Firefox</h2>
+        <p class="muted">Firefox opened Lockwell's add-on, signed by Mozilla. If Firefox says it blocked the request, click <b>Continue to installation</b>, then <b>Add</b>.</p>
+        <ol class="steps">
+          <li>Click the Lockwell button in Firefox's toolbar (under the puzzle-piece menu if it isn't pinned).</li>
+          <li>Choose <b>Connect to Lockwell</b> and approve the code here in Lockwell.</li>
+        </ol>
+      {:else}
+        <h2>Add Lockwell to {adding.name}</h2>
+        <p class="muted">{adding.name} only accepts extensions from its store, or ones you add yourself. Lockwell opened its extensions page ({adding.page}) and the Lockwell extension folder. Two clicks:</p>
+        <ol class="steps">
+          <li>Turn on <b>Developer mode</b> (top right of the extensions page).</li>
+          <li>Click <b>Load unpacked</b> and choose this folder — or drag the folder onto the page:
+            <div class="folder"><span class="mono selectable">{adding.setup.folder}</span><button class="btn small" onclick={copyFolder}>Copy</button></div>
+          </li>
+          <li>Click the Lockwell button in the toolbar and choose <b>Connect to Lockwell</b>.</li>
+        </ol>
+        <p class="faint small">Loaded from this folder, the extension updates itself whenever Lockwell updates.</p>
+      {/if}
+      <div class="end"><button class="btn primary" onclick={() => (adding = null)}>Done</button></div>
+    </div>
+  </div>
+{/if}
+
 {#if kdbx}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && !kBusy && (kdbx = null)}>
     <form class="dialog glass" onsubmit={runKdbx}>
@@ -858,5 +913,36 @@
   }
   .small-gap {
     margin-top: 14px;
+  }
+  .add-browsers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 10px;
+  }
+  .add-dialog {
+    max-width: 520px;
+  }
+  .steps {
+    margin: 4px 0 6px;
+    padding-left: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 6px 6px 6px 10px;
+    border-radius: 8px;
+    background: var(--surface-2, rgba(127, 127, 127, 0.08));
+    font-size: 12.5px;
+  }
+  .folder .mono {
+    flex: 1;
+    word-break: break-all;
   }
 </style>

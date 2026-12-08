@@ -183,6 +183,18 @@ export interface BreachReport {
   breached: HealthEntry[];
 }
 
+export interface InstalledBrowser {
+  id: string;
+  name: string;
+  exe: string;
+  firefox: boolean;
+}
+
+export interface ExtensionSetup {
+  folder: string;
+  firefox: boolean;
+}
+
 export interface BridgeStatus {
   supported: boolean;
   host_found: boolean;
@@ -296,6 +308,8 @@ export const api = {
   browsersStatus: () => invoke<BridgeStatus>("browsers_status"),
   browsersRegister: () => invoke<BridgeStatus>("browsers_register"),
   browsersUnregister: () => invoke<BridgeStatus>("browsers_unregister"),
+  browsersInstalled: () => invoke<InstalledBrowser[]>("browsers_installed"),
+  extensionAdd: (browser: string) => invoke<ExtensionSetup>("extension_add", { browser }),
   browserRevoke: (keyHash: string) => invoke<Settings>("browser_revoke", { keyHash }),
   pairDecide: (id: string, approve: boolean) => invoke<void>("pair_decide", { id, approve }),
   pendingPairs: () => invoke<PairRequest[]>("pending_pairs"),
