@@ -57,7 +57,15 @@ jobs:
           echo "NDK: $NDK_HOME"
           ./ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 armv7 x86_64 --ci
           mkdir -p ../android-out
-          find gen/android/app/build/outputs/apk -name "*.apk" -exec cp {} ../android-out/ \;
+          cp "$(find gen/android/app/build/outputs/apk -name '*debug*.apk' | head -1)" ../android-out/lockwell-debug.apk
+          # The release build (shrunk by R8), signed with a throwaway key just for the emulator test.
+          ./ui/node_modules/.bin/tauri android build --apk --target x86_64 --ci
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storetype PKCS12 -alias t -keyalg RSA -keysize 2048 \
+            -validity 2 -dname CN=test -storepass testtest -keypass testtest
+          unsigned=$(find gen/android/app/build/outputs/apk -name '*release*unsigned*.apk' | head -1)
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:testtest --out ../android-out/lockwell-release-test.apk "$RUNNER_TEMP/aligned.apk"
           ls -l ../android-out
 
       - uses: actions/upload-artifact@v4
@@ -86,4 +94,4 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: bash mobile/tests/emulator.sh "$(ls apk/*.apk | head -1)"
+          script: bash mobile/tests/emulator.sh apk/lockwell-debug.apk apk/lockwell-release-test.apk

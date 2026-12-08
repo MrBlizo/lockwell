@@ -5,6 +5,7 @@
 # (Lockwell blocks screenshots).
 set -u
 APK="$1"
+RELEASE="${2:-}"
 PKG=app.lockwell.android
 PW=CorrectHorseBattery77Staple
 fail() {
@@ -59,16 +60,11 @@ tap() {
 type_text() {
   adb shell input text "$1"
   sleep 0.5
-  hide_keyboard
-}
-# Back closes the keyboard; only press it when the keyboard is open.
-hide_keyboard() {
-  if adb shell dumpsys input_method | grep -q "mInputShown=true"; then
-    adb shell input keyevent 4
-    sleep 1
-  fi
 }
 
+# No on-screen keyboard: typed keys go straight to the focused field, and
+# nothing covers the next one.
+for ime in $(adb shell ime list -s); do adb shell ime disable "$ime" >/dev/null; done
 adb install -r "$APK" || fail "install"
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity
@@ -130,4 +126,32 @@ sleep 2
 echo "ok: remembered and filled after unlocking"
 
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "the app crashed"; fi
+
+if [ -n "$RELEASE" ]; then
+  echo "== release build (R8): start, create a vault, add a login"
+  adb uninstall $PKG >/dev/null
+  adb install "$RELEASE" || fail "install the release build"
+  adb logcat -c
+  adb shell am start -n $PKG/.MainActivity
+  sleep 5
+  tap "Create a new vault" 60
+  tap "Master password"
+  type_text "$PW"
+  tap "Type it again"
+  type_text "$PW"
+  tap "I understand"
+  tap "Create vault"
+  wait_for "Your vault is empty" 60
+  tap "New item"
+  tap "Login"
+  tap "Title"
+  type_text "Release"
+  tap "Save"
+  wait_for "Release" 30
+  tap "Settings"
+  wait_for "Fingerprint unlock"
+  wait_for "Fill passwords in apps and browsers"
+  if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "the release build crashed"; fi
+  echo "ok: release build"
+fi
 echo "ALL PASSED"
