@@ -2,7 +2,7 @@
 
 *Last updated: December 2026.*
 
-Lockwell is a password manager that keeps your data on your own computer. It is made by Ibrahim Oulkhir as an open-source project (https://github.com/MrBlizo/lockwell).
+Lockwell is a password manager that keeps your data on your own computer and phone. It is made by Ibrahim Oulkhir as an open-source project (https://github.com/MrBlizo/lockwell).
 
 ## What Lockwell collects
 
@@ -21,6 +21,13 @@ Each of these can be turned off in Settings:
 - **Update checks** (not in the Microsoft Store version, which the Store updates): Lockwell downloads a small file from GitHub when it starts and once a day. GitHub counts these downloads; the developer only sees the total number per day. GitHub's privacy policy applies to the request.
 - **Website icons**: Lockwell asks each saved login's own website for its icon. The website sees a request from your computer, as when you visit it.
 - **Breach check**, only when you start it: Lockwell sends the first 5 characters of a SHA-1 hash of each password to Have I Been Pwned. Your passwords never leave your computer, and the service can't tell which password was checked.
+
+## Lockwell for Android
+
+- The vault is encrypted in the app's private storage on your phone. Lockwell keeps it out of Android's cloud backup.
+- **OneDrive**, only if you sign in: you sign in with Microsoft in your browser, and Lockwell gets permission to read and write your OneDrive files so it can download and upload the encrypted vault file you choose. It reads nothing else. Lockwell keeps the sign-in encrypted with your vault. Microsoft's privacy policy applies to OneDrive.
+- **Autofill**, only if you choose Lockwell as the phone's autofill service: Android shows Lockwell which login fields an app or web page has, the app's name and the website's address, so Lockwell can offer matching logins. When you save a login, the username and password you typed go into your vault. Nothing goes to the developer or any other server.
+- Fingerprint unlock uses Android's own fingerprint check; Lockwell never receives your fingerprint.
 
 ## The browser extension
 

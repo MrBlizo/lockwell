@@ -359,3 +359,56 @@ deletes on uninstall and that browsers can't see, so when Lockwell detects it is
   new folder, so Lockwell rewrites the browser manifest at start.
 
 The package asks only for `internetClient` and `runFullTrust` (a desktop app).
+
+## 14. Android
+
+Lockwell for Android (`mobile/`) uses the same core (`crates/core`): the same file format, key
+derivation and encryption, so the phone opens the vault made on the computer and the other way round.
+
+**Files.** Everything lives in the app's private folder (`<files>/lockwell`), which other apps can't
+read: the vault, the copy last exchanged with OneDrive (`synced.lockwell`, encrypted), the last 3
+versions, `revisions.json`, and settings. The app opts out of Android's cloud backup and
+device-to-device transfer (`allowBackup="false"`, `data_extraction_rules.xml`).
+
+**Unlocking.** With the master password, as on the computer. Fingerprint unlock uses
+`Vault::wrap_key_for_unlock` with a random 256-bit key; that key is encrypted (AES-256-GCM) with an
+Android Keystore key created with `setUserAuthenticationRequired(true)`, per-use strong biometrics
+(`AUTH_BIOMETRIC_STRONG`) and `setInvalidatedByBiometricEnrollment(true)`, so it can only be used
+right after a strong fingerprint check and stops working when a new fingerprint is added. It is
+released only through `BiometricPrompt` with a `CryptoObject`. A master-password change on another
+device makes it fail; Lockwell then forgets it.
+
+**Locking.** Lockwell locks when it has been in the background longer than the time chosen in
+Settings (5 minutes by default, or right away). Screens are `FLAG_SECURE` (no screenshots, screen
+recording or app-switcher previews), and Lockwell's own fields are hidden from other autofill
+services.
+
+**Clipboard.** Copies are marked sensitive (`EXTRA_IS_SENSITIVE`: no clipboard preview) and
+cleared after 30 seconds.
+
+**OneDrive.** Sign-in is OAuth 2.0 authorization code with PKCE (S256) in the phone's browser, with
+a `state` check, to Lockwell's public-client registration in Microsoft Entra (no client secret
+exists). The scopes are `Files.ReadWrite` and `offline_access`. The refresh token is stored sealed
+with the vault key (`seal_side_data`), so it is unreadable while Lockwell is locked; access tokens
+live only in memory. HTTPS uses rustls with Mozilla's root certificates.
+
+A sync downloads OneDrive's copy (after checking its version tag before and after, so the bytes
+belong to the version merged), merges it item by item against `synced.lockwell` (a three-way
+merge, the same as on the computer), and uploads with `If-Match`, so a save from the computer in
+between is merged again rather than overwritten. Only exchanges with OneDrive raise the rollback
+floor (section 7): an older copy put back in OneDrive is merged as a conflict copy and nothing newer
+is lost. When the master password was changed on another device, OneDrive's copy can't be opened
+with the old key; Lockwell asks for the new password, keeps anything only the phone has, and
+continues with the new key.
+
+**Autofill.** `LockwellAutofillService` only looks at which fields are on screen (Android's
+`AssistStructure`); it offers "Fill with Lockwell" and opens the vault in a separate screen after
+the person taps it (fingerprint or master password). Websites in browsers are matched by their
+domain like the browser extension does; apps are matched by an `androidapp://<package>` address on
+the login, added when the person picks a login for an app once. When a domain imitates a site the
+person has a login for (section 8's look-alike check), Lockwell shows a warning and suggests
+nothing. Saving a typed login goes through the same screen; the typed password is kept in the
+app's memory only (not in the intent Android holds) until it is saved.
+
+**Updates.** The APK on GitHub is signed with Lockwell's release key (always the same, or Android
+refuses the update). Android itself checks that signature before installing an update.
