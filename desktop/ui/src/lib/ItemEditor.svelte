@@ -190,7 +190,7 @@
             <div class="meter"><StrengthMeter {strength} /></div>
           {/if}
           {#if genFor === f.uid}
-            <div class="gen glass strong">
+            <div class="gen glass">
               <Generator compact onUse={(v) => { f.value = v; f.keep = false; f.show = true; genFor = null; }} />
             </div>
           {/if}
@@ -206,7 +206,7 @@
     <div class="addwrap">
       <button type="button" class="btn small ghost" onclick={() => (addMenu = !addMenu)}><Icon name="plus" size={15} /> Add field</button>
       {#if addMenu}
-        <div class="menu glass strong">
+        <div class="menu glass">
           <button type="button" onclick={() => addField("text", "Text")}>Text</button>
           <button type="button" onclick={() => addField("concealed", "Hidden")}>Hidden (like a password)</button>
           <button type="button" onclick={() => addField("url", "Link")}>Link</button>
@@ -255,7 +255,7 @@
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--amber-600);
+    color: var(--accent-text);
   }
   .title-input {
     font-size: 22px;
@@ -269,7 +269,7 @@
     box-shadow: none !important;
   }
   .title-input:focus {
-    border-bottom-color: var(--amber) !important;
+    border-bottom-color: var(--accent) !important;
   }
   .row2 {
     display: grid;
@@ -346,6 +346,6 @@
     position: sticky;
     bottom: 0;
     padding: 12px 0 4px;
-    background: linear-gradient(transparent, var(--bg) 35%);
+    background: linear-gradient(transparent, var(--canvas) 35%);
   }
 </style>

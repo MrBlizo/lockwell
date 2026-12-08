@@ -63,14 +63,25 @@ async function render() {
   if (!r?.origin) return message("Lockwell can fill logins on websites (http and https pages).");
   if (!r.items.length) return message("No logins saved for this site yet. Sign in and Lockwell will offer to save it.");
   const list = h("div", { class: "list" });
+  // The browser's own copy of this page's icon, for exact matches.
+  const icon = tab?.favIconUrl && /^(https?:|data:image\/)/.test(tab.favIconUrl) ? tab.favIconUrl : null;
   for (const it of r.items) {
+    const av = h("span", { class: "av" }, (it.title || "?").trim().charAt(0).toUpperCase());
+    if (icon && it.exact) {
+      const img = h("img", { alt: "" });
+      img.addEventListener("load", () => {
+        av.replaceChildren(img);
+        av.classList.add("site");
+      });
+      img.src = icon;
+    }
     list.append(
       h("button", { class: "item", title: "Fill this login", onclick: async () => {
         const f = await send({ cmd: "fill", itemId: it.id, tabId: tab.id });
         if (f?.type === "filled") window.close();
         else message(f?.message || "Couldn't fill this page.");
       } },
-        h("span", { class: "av" }, (it.title || "?").trim().charAt(0).toUpperCase()),
+        av,
         h("span", {}, h("div", { class: "t" }, it.title), h("div", { class: "s" }, it.username || "No username")),
         h("span", { class: "fill" }, "Fill"),
       ),

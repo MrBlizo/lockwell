@@ -30,8 +30,9 @@ secrecy = "0.10"
 base64 = "0.22"
 sha2 = "0.10"
 png = "0.17"
-# Only used for the opt-in breach check (one HTTPS request per checked password prefix).
+# Used for the opt-in breach check and for website icons (each site is asked for its own).
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
+url = "2"
 
 [target.'cfg(windows)'.dependencies]
 lockwell-winpipe = { path = "../crates/winpipe" }

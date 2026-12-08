@@ -391,6 +391,29 @@ impl Vault {
         })
     }
 
+    /// Encrypt data that belongs with this vault but lives in its own file
+    /// (the website-icon cache), under the vault key. `purpose` names the data
+    /// and is authenticated, so one kind can't be passed off as another.
+    pub fn seal_side_data(&self, purpose: &str, data: &[u8]) -> Result<Vec<u8>, VaultError> {
+        let sealed = crypto::seal(&self.vault_key, data, &side_data_aad(&self.header.vault_uuid, purpose))?;
+        let mut out = Vec::with_capacity(NONCE_LEN + sealed.ciphertext.len());
+        out.extend_from_slice(&sealed.nonce);
+        out.extend_from_slice(&sealed.ciphertext);
+        Ok(out)
+    }
+
+    /// Decrypt what [`Vault::seal_side_data`] made. `None` when it was made for
+    /// another vault or purpose, under an older vault key, or was changed.
+    pub fn open_side_data(&self, purpose: &str, bytes: &[u8]) -> Option<Zeroizing<Vec<u8>>> {
+        if bytes.len() < NONCE_LEN {
+            return None;
+        }
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&bytes[..NONCE_LEN]);
+        let sealed = Sealed { nonce, ciphertext: bytes[NONCE_LEN..].to_vec() };
+        crypto::open(&self.vault_key, &sealed, &side_data_aad(&self.header.vault_uuid, purpose)).ok()
+    }
+
     pub fn kdf_params(&self) -> KdfParams {
         self.header.kdf.params
     }
@@ -528,6 +551,10 @@ impl Vault {
         }
         added
     }
+}
+
+fn side_data_aad(vault_uuid: &str, purpose: &str) -> Vec<u8> {
+    aad("lockwell/side-data/v1", &[vault_uuid.as_bytes(), purpose.as_bytes()])
 }
 
 fn quick_unlock_aad(vault_uuid: &str) -> Vec<u8> {

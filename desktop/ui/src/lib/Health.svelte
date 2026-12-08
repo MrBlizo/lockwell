@@ -155,13 +155,12 @@
   .bicon {
     width: 42px;
     height: 42px;
-    border-radius: 14px;
+    border-radius: 50%;
     display: grid;
     place-items: center;
     flex: none;
-    color: #fff;
-    background: linear-gradient(150deg, #ff9a8b, #d9443c 60%, #8f1f45);
-    box-shadow: 0 8px 18px rgba(217, 68, 60, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    color: var(--danger);
+    background: var(--danger-100);
   }
   .blist {
     display: flex;
@@ -232,8 +231,8 @@
     font-size: 13px;
   }
   .tile.on {
-    border-color: var(--teal-500);
-    box-shadow: inset 0 0 0 1px var(--teal-500);
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
   }
   .n {
     font-size: 24px;

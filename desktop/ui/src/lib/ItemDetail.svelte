@@ -3,7 +3,7 @@
   import { api, errText, formatDate, relativeDays, KIND_LABEL, type FieldView, type ItemView, type VaultMeta } from "./api";
   import { toast } from "./toast.svelte";
   import Icon from "./Icon.svelte";
-  import KindIcon from "./KindIcon.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import Secret from "./Secret.svelte";
   import TotpRing from "./TotpRing.svelte";
 
@@ -155,7 +155,7 @@
     {/if}
 
     <header class="head">
-      <KindIcon kind={item.kind} size={64} title={item.title} />
+      <ItemIcon kind={item.kind} title={item.title} host={item.icon_host} size={56} />
       <div class="titles">
         <h1 class="selectable">{item.title}</h1>
         <div class="meta">
@@ -175,7 +175,7 @@
                 <Icon name="move" />
               </button>
               {#if moveMenu}
-                <div class="menu glass strong" role="menu">
+                <div class="menu" role="menu">
                   <div class="menu-label">Move to</div>
                   {#each others as v (v.id)}
                     <button role="menuitem" onclick={() => moveTo(v)}><span class="dot" style:--c={v.color}></span> {v.name}</button>
@@ -286,7 +286,7 @@
 
 {#if confirm && item}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (confirm = null)}>
-    <div class="dialog glass strong" role="dialog" aria-modal="true">
+    <div class="dialog glass" role="dialog" aria-modal="true">
       {#if confirm === "trash"}
         <h2>Move “{item.title}” to the trash?</h2>
         <p class="muted">You can restore it from the Trash for 30 days.</p>
@@ -304,7 +304,7 @@
 
 <style>
   .pad {
-    padding: 30px 34px;
+    padding: 28px 32px;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -316,9 +316,9 @@
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
-    border-radius: 14px;
+    border-radius: var(--radius);
     background: var(--amber-100);
-    border: 1px solid rgba(240, 167, 58, 0.4);
+    border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
     font-size: 13px;
   }
   .banner span {
@@ -334,7 +334,7 @@
     min-width: 0;
   }
   .titles h1 {
-    font-size: 26px;
+    font-size: 24px;
     word-break: break-word;
   }
   .meta {
@@ -354,7 +354,7 @@
     width: 10px;
     height: 10px;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #fff 0 18%, var(--c) 55%);
+    background: var(--c);
   }
   .actions {
     display: flex;
@@ -376,9 +376,11 @@
     padding: 6px;
     display: flex;
     flex-direction: column;
-    border-radius: 16px;
-    box-shadow: var(--shadow-lg), var(--edge);
-    animation: pop 0.16s ease-out;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    animation: pop 0.14s ease-out;
   }
   .menu-label {
     font-size: 11px;
@@ -394,7 +396,7 @@
     gap: 9px;
     padding: 7px 8px;
     border: none;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     background: transparent;
     cursor: pointer;
     text-align: left;
@@ -403,7 +405,8 @@
     background: var(--hover);
   }
   .card {
-    border-radius: 18px;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
   }
   .fields {
     display: flex;
@@ -413,7 +416,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 13px 18px;
+    padding: 11px 16px;
   }
   .field + .field {
     border-top: 1px solid var(--glass-line);
@@ -434,10 +437,7 @@
     color: var(--text-2);
   }
   .link {
-    color: var(--teal);
-  }
-  :global(:root[data-theme="dark"]) .link {
-    color: var(--aqua);
+    color: var(--accent-text);
   }
   .tools {
     display: flex;
@@ -450,7 +450,7 @@
     opacity: 1;
   }
   .block {
-    padding: 14px 18px;
+    padding: 12px 16px;
   }
   .notes {
     margin: 0;

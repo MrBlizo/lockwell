@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { clearIcons } from "./siteIcons.svelte";
   import { onMount } from "svelte";
   import { open, save } from "@tauri-apps/plugin-dialog";
   import { api, errText, formatDate, relativeDays, type BridgeStatus, type CsvSource, type Settings, type Strength, type VaultMeta } from "./api";
@@ -230,14 +231,6 @@
         {/each}
       </div>
     </div>
-    <div class="row">
-      <div><strong>Glass</strong><div class="muted">How much of your desktop shows through the window (Windows 11).</div></div>
-      <div class="seg">
-        {#each [["acrylic", "Liquid"], ["mica", "Subtle"], ["none", "Solid"]] as [v, l]}
-          <button class:on={settings.material === v} onclick={() => update({ material: v as Settings["material"] })}>{l}</button>
-        {/each}
-      </div>
-    </div>
   </section>
 
   <section class="card">
@@ -394,6 +387,13 @@
       </div>
       <span class="toggle"><input type="checkbox" checked={settings.breach_check} onchange={(e) => update({ breach_check: e.currentTarget.checked })} /><span></span></span>
     </label>
+    <label class="row">
+      <div>
+        <strong>Website icons</strong>
+        <div class="muted">Shows each website's own icon next to its logins. Lockwell asks each site for its icon itself, so only that site learns you have a login there, and keeps the icons encrypted with your vault. Turn off to delete them and stop asking.</div>
+      </div>
+      <span class="toggle"><input type="checkbox" checked={settings.site_icons} onchange={(e) => { if (!e.currentTarget.checked) clearIcons(); update({ site_icons: e.currentTarget.checked }); }} /><span></span></span>
+    </label>
   </section>
 
   <section class="card">
@@ -418,7 +418,7 @@
 
 {#if deleting}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (deleting = null)}>
-    <div class="dialog glass strong" role="dialog" aria-modal="true">
+    <div class="dialog glass" role="dialog" aria-modal="true">
       <h2>Delete the vault “{deleting.name}”?</h2>
       <p class="muted">Its items (including any in the trash) move to the vault you choose. Nothing is deleted.</p>
       <div><label class="label" for="mv">Move items to</label>
@@ -434,7 +434,7 @@
 
 {#if backupDialog}
   <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && !bBusy && (backupDialog = null)}>
-    <form class="dialog glass strong" onsubmit={runBackup}>
+    <form class="dialog glass" onsubmit={runBackup}>
       <h2>{backupDialog.mode === "export" ? "Export encrypted backup" : "Restore from backup"}</h2>
       <p class="muted">
         {backupDialog.mode === "export"
@@ -457,7 +457,7 @@
 
 <style>
   .settings {
-    padding: 34px 44px 48px;
+    padding: 28px 36px 44px;
     max-width: 820px;
     animation: rise 0.22s ease-out;
     display: flex;
@@ -465,15 +465,15 @@
     gap: 18px;
   }
   header h1 {
-    font-size: 26px;
+    font-size: 24px;
   }
   .demo {
     color: var(--amber-600);
     margin: 4px 0 0;
   }
   .card {
-    border-radius: 20px;
-    padding: 20px 24px;
+    border-radius: var(--radius-lg);
+    padding: 18px 22px;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -505,11 +505,9 @@
   .seg {
     display: inline-flex;
     padding: 3px;
-    background: var(--glass-soft);
-    border: 1px solid var(--glass-border);
-    border-radius: 13px;
+    background: var(--surface-3);
+    border-radius: var(--radius);
     gap: 2px;
-    box-shadow: inset 0 1px 2px rgba(4, 32, 46, 0.08);
   }
   .seg button {
     display: inline-flex;
@@ -517,16 +515,16 @@
     gap: 6px;
     border: none;
     background: transparent;
-    padding: 6px 13px;
-    border-radius: 10px;
+    padding: 5px 12px;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     font-weight: 600;
     color: var(--text-2);
   }
   .seg button.on {
-    background: var(--sheen), var(--glass-strong);
+    background: var(--surface);
     color: var(--text);
-    box-shadow: 0 2px 8px rgba(4, 32, 46, 0.12), var(--edge);
+    box-shadow: var(--shadow);
   }
   .sub {
     border-top: 1px solid var(--border);
@@ -565,7 +563,7 @@
     width: 11px;
     height: 11px;
     border-radius: 50%;
-    background: radial-gradient(circle at 35% 30%, #fff 0 18%, var(--c) 55%);
+    background: var(--c);
   }
   .btns {
     display: flex;

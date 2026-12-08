@@ -80,20 +80,15 @@
   }
 </script>
 
-<div class="welcome">
+<div class="welcome scroll">
   <section class="hero">
-    <div class="mark"><Logo size={112} /></div>
+    <div class="mark"><Logo size={64} /></div>
     <h1>Lockwell</h1>
     <p class="tagline">Your secrets, kept well.</p>
-    <ul class="points">
-      <li><span class="dot"><Icon name="lock" size={15} /></span> Encrypted on this computer with Argon2id and XChaCha20-Poly1305</li>
-      <li><span class="dot"><Icon name="shield" size={15} /></span> No account and no cloud: your vault never leaves this PC</li>
-      <li><span class="dot"><Icon name="browser" size={15} /></span> Fills and saves logins in your browser with the Lockwell extension</li>
-    </ul>
   </section>
 
   <main class="panel">
-    <form class="form glass" onsubmit={submit}>
+    <form class="form card" onsubmit={submit}>
       {#if mode === "setup"}
         <h2>Create your master password</h2>
         <p class="muted">It's the one password you'll need to remember. Lockwell uses it to encrypt everything you store.</p>
@@ -149,95 +144,84 @@
         <p class="faint small">Choose a stronger password to continue.</p>
       {/if}
     </form>
+    {#if mode === "setup"}
+      <ul class="points">
+      <li><span class="dot"><Icon name="lock" size={15} /></span> Encrypted on this computer with Argon2id and XChaCha20-Poly1305</li>
+      <li><span class="dot"><Icon name="shield" size={15} /></span> No account and no cloud: your vault never leaves this PC</li>
+      <li><span class="dot"><Icon name="browser" size={15} /></span> Fills and saves logins in your browser with the Lockwell extension</li>
+    </ul>
+    {/if}
   </main>
 </div>
 
 <style>
   .welcome {
-    display: grid;
-    grid-template-columns: minmax(340px, 44%) 1fr;
     height: 100%;
-    padding: 0 18px 18px;
-    gap: 18px;
-  }
-  .hero {
-    padding: 48px 40px;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 12px;
+    align-items: center;
+    padding: 6vh 24px 32px;
+    gap: 22px;
+    background: var(--canvas);
+  }
+  .hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    text-align: center;
   }
   .mark {
-    width: 136px;
-    height: 136px;
-    margin-bottom: 14px;
-    filter: drop-shadow(0 20px 30px rgba(4, 32, 46, 0.3));
-    animation: float 7s ease-in-out infinite;
-  }
-  @keyframes float {
-    50% {
-      transform: translateY(-8px);
-    }
+    margin-bottom: 8px;
   }
   .hero h1 {
-    font-size: 46px;
-    letter-spacing: -0.02em;
+    font-size: 26px;
   }
   .tagline {
     margin: 0;
-    font-size: 19px;
-    font-weight: 600;
-    background: var(--amber-grad);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .points {
-    list-style: none;
-    padding: 0;
-    margin: 26px 0 0;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
     color: var(--text-2);
-    max-width: 420px;
-  }
-  .points li {
-    display: flex;
-    gap: 12px;
-    align-items: center;
-  }
-  .dot {
-    width: 32px;
-    height: 32px;
-    border-radius: 11px;
-    display: grid;
-    place-items: center;
-    flex: none;
-    color: var(--teal);
-    background: var(--sheen), var(--glass);
-    border: 1px solid var(--glass-border);
-    box-shadow: var(--edge);
-  }
-  :global(:root[data-theme="dark"]) .dot {
-    color: var(--aqua);
   }
   .panel {
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    overflow-y: auto;
-  }
-  .form {
-    width: min(460px, 100%);
+    width: min(440px, 100%);
     display: flex;
     flex-direction: column;
     gap: 18px;
-    padding: 34px;
+  }
+  .points {
+    list-style: none;
+    padding: 0 4px;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .points li {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .dot {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .form {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 28px;
     border-radius: var(--radius-xl);
+    background: var(--surface);
   }
   .form h2 {
-    font-size: 26px;
+    font-size: 20px;
   }
   .form p {
     margin: -8px 0 0;
@@ -246,14 +230,14 @@
     position: relative;
   }
   .pw input {
-    padding-right: 46px;
+    padding-right: 44px;
     font-size: 15px;
-    padding-top: 12px;
-    padding-bottom: 12px;
+    padding-top: 10px;
+    padding-bottom: 10px;
   }
   .pw .icon-btn {
     position: absolute;
-    right: 5px;
+    right: 4px;
     top: 50%;
     transform: translateY(-50%);
   }
@@ -263,7 +247,7 @@
     padding: 12px 14px;
     border-radius: var(--radius);
     background: var(--amber-100);
-    border: 1px solid rgba(240, 167, 58, 0.4);
+    border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
     font-size: 13px;
   }
   .warning :global(svg) {
@@ -277,8 +261,8 @@
     margin-top: 6px;
   }
   .big {
-    padding: 13px 16px;
-    font-size: 15px;
+    padding: 10px 16px;
+    font-size: 14.5px;
   }
   .small {
     font-size: 12px;
@@ -294,20 +278,12 @@
     animation: spin 0.8s linear infinite;
   }
   .spinner.dark {
-    border-color: var(--glass-line);
-    border-top-color: var(--teal);
+    border-color: var(--border);
+    border-top-color: var(--accent);
   }
   @keyframes spin {
     to {
       transform: rotate(360deg);
-    }
-  }
-  @media (max-width: 1040px) {
-    .welcome {
-      grid-template-columns: 1fr;
-    }
-    .hero {
-      display: none;
     }
   }
 </style>

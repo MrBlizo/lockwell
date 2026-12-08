@@ -21,7 +21,6 @@
     const theme = settings?.theme ?? "system";
     const dark = theme === "dark" || (theme === "system" && systemDark);
     document.documentElement.dataset.theme = dark ? "dark" : "light";
-    document.documentElement.dataset.material = settings?.material ?? "acrylic";
   });
 
   async function refresh() {
@@ -71,10 +70,8 @@
   }
 </script>
 
-<div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
-
 <div class="frame">
-  <TitleBar subtitle={status?.demo ? "Sample data" : ""} />
+  <TitleBar subtitle={status?.demo ? "Sample data" : ""} split={status?.state === "unlocked"} />
   <div class="body">
     {#if status === null}
       <div class="boot"></div>
@@ -91,7 +88,7 @@
 {#if pairs.length}
   {@const p = pairs[0]}
   <div class="overlay" role="presentation">
-    <div class="dialog pair glass strong" role="dialog" aria-modal="true" aria-labelledby="pair-title">
+    <div class="dialog pair glass" role="dialog" aria-modal="true" aria-labelledby="pair-title">
       <div class="pair-icon"><Icon name="browser" size={26} /></div>
       <h2 id="pair-title">Connect {p.client} to Lockwell?</h2>
       <p class="muted">The Lockwell extension in {p.client} wants to fill and save logins. Allow it only if the extension shows this same code:</p>
@@ -107,7 +104,7 @@
 
 <div class="toasts" aria-live="polite">
   {#each toasts as t (t.id)}
-    <div class="toast glass strong {t.tone}">
+    <div class="toast {t.tone}">
       {#if t.tone === "ok"}<Icon name="check" size={16} />{:else if t.tone === "error"}<Icon name="alert" size={16} />{/if}
       {t.text}
     </div>
@@ -143,17 +140,23 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 10px 18px;
-    border-radius: 999px;
+    padding: 9px 16px;
+    border-radius: var(--radius);
     font-weight: 600;
+    font-size: 13px;
+    color: #fff;
+    background: #1d2229;
     animation: rise 0.2s ease-out;
-    box-shadow: var(--shadow-lg), var(--edge);
+    box-shadow: var(--shadow-lg);
+  }
+  :global(:root[data-theme="dark"]) .toast {
+    background: #3a414b;
   }
   .toast.ok :global(svg) {
-    color: var(--ok);
+    color: #4ade80;
   }
   .toast.error {
-    color: var(--danger);
+    background: var(--danger);
   }
   .pair {
     align-items: center;
@@ -163,24 +166,22 @@
     margin: 0;
   }
   .pair-icon {
-    width: 56px;
-    height: 56px;
-    border-radius: 18px;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
     display: grid;
     place-items: center;
-    color: #fff;
-    background: var(--accent-grad);
-    box-shadow: 0 10px 24px rgba(14, 127, 149, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    color: var(--accent);
+    background: var(--accent-soft);
   }
   .code {
-    font-size: 34px;
+    font-size: 32px;
     font-weight: 700;
     letter-spacing: 0.14em;
-    padding: 14px 26px;
-    border-radius: 18px;
-    background: var(--glass-soft);
-    border: 1px solid var(--glass-border);
-    box-shadow: var(--edge);
+    padding: 12px 24px;
+    border-radius: var(--radius-lg);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
   }
   .small {
     font-size: 12px;

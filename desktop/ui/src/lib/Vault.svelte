@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The unlocked window: sidebar · item list · detail (or a full page), as floating glass panels.
+  // The unlocked window: dark sidebar · item list · detail (or a full page).
   import { onMount, tick, untrack } from "svelte";
   import { api, errText, KIND_LABEL, KIND_PLURAL, KINDS, relativeDays, type ItemKind, type ItemSummary, type ItemView, type Settings, type VaultMeta } from "./api";
   import { fuzzyFilter } from "./fuzzy";
@@ -7,6 +7,7 @@
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import KindIcon from "./KindIcon.svelte";
+  import ItemIcon from "./ItemIcon.svelte";
   import ItemDetail from "./ItemDetail.svelte";
   import ItemEditor from "./ItemEditor.svelte";
   import Generator from "./Generator.svelte";
@@ -253,7 +254,7 @@
 <svelte:window onkeydown={onKey} onpointerdown={onPointer} />
 
 <div class="shell">
-  <nav class="sidebar glass">
+  <nav class="sidebar">
     <div class="nav scroll">
       <button class="nav-item" class:active={isActive({ type: "all" })} onclick={() => choose({ type: "all" })}>
         <Icon name="all" /> All items <span class="count">{items.length}</span>
@@ -312,7 +313,7 @@
   </nav>
 
   {#if page === "items"}
-    <section class="list glass">
+    <section class="list">
       <div class="list-head">
         <div class="searchbox">
           <Icon name="search" size={16} />
@@ -324,9 +325,9 @@
             <Icon name="plus" size={16} /> New
           </button>
           {#if newMenu}
-            <div class="menu glass strong" role="menu">
+            <div class="menu" role="menu">
               {#each KINDS as k}
-                <button role="menuitem" onclick={() => startNew(k)}><KindIcon kind={k} size={28} /> {KIND_LABEL[k]}</button>
+                <button role="menuitem" onclick={() => startNew(k)}><KindIcon kind={k} size={24} /> {KIND_LABEL[k]}</button>
               {/each}
             </div>
           {/if}
@@ -353,7 +354,7 @@
         {#each shown as it (it.id)}
           <button class="row" class:selected={it.id === selectedId} onclick={() => select(it.id)} ondblclick={() => startEdit(it.id)}
             role="option" aria-selected={it.id === selectedId}>
-            <KindIcon kind={it.kind} title={it.title} size={38} />
+            <ItemIcon kind={it.kind} title={it.title} host={it.icon_host} size={32} />
             <div class="text">
               <div class="t">{it.title}</div>
               <div class="s">{inTrash ? `Deleted ${relativeDays(it.trashed)}` : it.subtitle || KIND_LABEL[it.kind]}</div>
@@ -375,7 +376,7 @@
       </div>
     </section>
 
-    <section class="detail glass scroll">
+    <section class="detail scroll">
       {#if draft}
         {#key draft}
           <ItemEditor {draft} isNew={draftIsNew} {vaults} onSaved={saved} onCancel={() => (draft = null)} />
@@ -387,7 +388,7 @@
         {/key}
       {:else}
         <div class="placeholder">
-          <div class="ph-logo"><Logo size={84} /></div>
+          <div class="ph-logo"><Logo size={72} /></div>
           {#if inTrash}
             <p class="muted">Deleted items wait here for 30 days.</p>
           {:else}
@@ -397,7 +398,7 @@
       {/if}
     </section>
   {:else}
-    <section class="page glass scroll">
+    <section class="page scroll">
       {#if page === "generator"}
         <Generator />
       {:else if page === "health"}
@@ -414,144 +415,156 @@
 <style>
   .shell {
     display: grid;
-    grid-template-columns: 240px 350px 1fr;
-    gap: 12px;
+    grid-template-columns: var(--sidebar-w) 340px 1fr;
     height: 100%;
-    padding: 0 12px 12px;
   }
+
+  /* ---------------------------------------------------------- sidebar */
   .sidebar {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 10px 8px;
+    padding: 6px 10px 12px;
+    background: var(--sidebar);
+    color: var(--sidebar-text);
   }
   .nav {
     flex: 1;
     display: flex;
     flex-direction: column;
     gap: 1px;
-    padding: 2px;
+  }
+  .nav.scroll::-webkit-scrollbar-thumb {
+    background-color: rgba(255, 255, 255, 0.15);
   }
   .nav-item {
     display: flex;
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 8px 10px;
-    border: 1px solid transparent;
-    border-radius: 12px;
+    padding: 7px 10px;
+    border: none;
+    border-radius: var(--radius);
     background: transparent;
-    color: var(--text-2);
+    color: var(--sidebar-text);
     cursor: pointer;
     text-align: left;
     font-weight: 500;
-    transition: background 0.15s, color 0.15s;
+    transition: background 0.12s, color 0.12s;
+  }
+  .nav-item :global(svg) {
+    color: var(--sidebar-faint);
   }
   .nav-item:hover {
-    background: var(--hover);
-    color: var(--text);
+    background: var(--sidebar-hover);
+    color: var(--sidebar-strong);
   }
   .nav-item.active {
-    color: var(--selected-text);
+    color: var(--sidebar-strong);
     font-weight: 600;
-    background: var(--sheen), var(--selected);
-    border-color: var(--glass-border);
-    box-shadow: 0 4px 12px rgba(4, 32, 46, 0.08), var(--edge);
+    background: var(--sidebar-active);
   }
   .nav-item.active :global(svg) {
-    color: var(--teal);
+    color: var(--sidebar-strong);
   }
-  :global(:root[data-theme="dark"]) .nav-item.active :global(svg) {
-    color: var(--aqua);
+  .nav-item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .count {
     margin-left: auto;
-    font-size: 11.5px;
-    color: var(--text-3);
+    font-size: 12px;
+    color: var(--sidebar-faint);
     font-variant-numeric: tabular-nums;
   }
   .dot {
-    width: 11px;
-    height: 11px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     margin: 0 3px;
-    background: radial-gradient(circle at 35% 30%, #fff 0 18%, var(--c) 55%);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 25%, transparent);
+    background: var(--c);
   }
   .section {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px 10px 6px;
+    padding: 18px 10px 6px;
     font-size: 11px;
     font-weight: 700;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--text-3);
+    color: var(--sidebar-faint);
   }
   .mini {
     width: 22px;
     height: 22px;
     display: grid;
     place-items: center;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     border: none;
     background: transparent;
-    color: var(--text-3);
+    color: var(--sidebar-faint);
     cursor: pointer;
   }
   .mini:hover {
-    background: var(--hover);
-    color: var(--text);
+    background: var(--sidebar-hover);
+    color: var(--sidebar-strong);
   }
   .add-vault {
-    padding: 4px 2px;
+    padding: 4px 0;
   }
   .add-vault input {
-    padding: 7px 10px;
+    padding: 6px 10px;
+    background: var(--sidebar-2);
+    border-color: var(--sidebar-line);
+    color: var(--sidebar-strong);
   }
   .tools {
     display: flex;
     flex-direction: column;
     gap: 1px;
-    padding: 8px 2px 0;
+    padding-top: 8px;
     margin-top: 6px;
-    border-top: 1px solid var(--glass-line);
+    border-top: 1px solid var(--sidebar-line);
   }
   .lock {
     margin-top: 8px;
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 11px 12px;
-    border-radius: 14px;
-    border: 1px solid rgba(240, 167, 58, 0.45);
-    background: linear-gradient(150deg, rgba(255, 224, 163, 0.5), rgba(240, 167, 58, 0.22));
-    color: var(--text);
-    font-weight: 650;
+    padding: 9px 10px;
+    border-radius: var(--radius);
+    border: 1px solid var(--sidebar-line);
+    background: var(--sidebar-2);
+    color: var(--sidebar-strong);
+    font-weight: 600;
     cursor: pointer;
-    box-shadow: var(--edge);
   }
   .lock :global(svg) {
-    color: var(--amber-600);
+    color: var(--sidebar-faint);
   }
   .lock kbd {
     margin-left: auto;
+    background: transparent;
+    border-color: var(--sidebar-line);
+    color: var(--sidebar-faint);
   }
   .lock:hover {
-    filter: brightness(1.05);
+    background: var(--sidebar-active);
   }
 
+  /* ---------------------------------------------------------- list */
   .list {
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 14px 10px 8px;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
   }
   .list-head {
     display: flex;
     gap: 8px;
-    padding: 0 4px;
+    padding: 10px 12px 0;
   }
   .searchbox {
     flex: 1;
@@ -559,53 +572,53 @@
     align-items: center;
     gap: 8px;
     padding: 0 10px;
-    border-radius: 13px;
-    border: 1px solid var(--input-border);
-    background: var(--input);
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
     color: var(--text-3);
-    box-shadow: inset 0 1px 2px rgba(4, 32, 46, 0.05);
   }
   .searchbox:focus-within {
-    border-color: rgba(34, 207, 216, 0.75);
+    border-color: var(--accent);
+    background: var(--input);
     box-shadow: var(--focus);
   }
   .searchbox input {
     border: none;
     background: transparent;
-    padding: 9px 0;
+    padding: 7px 0;
     box-shadow: none;
   }
   .searchbox input:focus {
     box-shadow: none;
-    background: transparent;
   }
   .newwrap {
     position: relative;
   }
   .new {
     height: 100%;
-    border-radius: 13px;
   }
   .menu {
     position: absolute;
     right: 0;
-    top: calc(100% + 8px);
+    top: calc(100% + 6px);
     z-index: 20;
-    width: 226px;
+    width: 220px;
     padding: 6px;
     display: flex;
     flex-direction: column;
-    border-radius: 18px;
-    box-shadow: var(--shadow-lg), var(--edge);
-    animation: pop 0.16s ease-out;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    animation: pop 0.14s ease-out;
   }
   .menu button {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 7px 8px;
+    padding: 6px 8px;
     border: none;
-    border-radius: 11px;
+    border-radius: var(--radius-sm);
     background: transparent;
     cursor: pointer;
     text-align: left;
@@ -618,17 +631,20 @@
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    padding: 18px 10px 8px;
+    padding: 16px 16px 8px;
   }
   .list-title h3 {
-    font-size: 20px;
+    font-size: 17px;
+  }
+  .list-title .faint {
+    font-size: 12.5px;
   }
   .trash-note {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 0 10px 8px;
+    padding: 0 16px 8px;
     font-size: 12px;
   }
   .confirm {
@@ -639,28 +655,29 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 2px;
+    gap: 1px;
+    padding: 2px 8px 8px;
   }
   .row {
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 9px 10px;
-    border-radius: 15px;
-    border: 1px solid transparent;
+    padding: 8px 10px;
+    border-radius: var(--radius);
+    border: none;
     background: transparent;
     cursor: pointer;
     text-align: left;
-    transition: background 0.12s;
   }
   .row:hover {
     background: var(--hover);
   }
   .row.selected {
-    background: var(--sheen), var(--selected);
-    border-color: var(--glass-border);
-    box-shadow: 0 6px 16px rgba(4, 32, 46, 0.08), var(--edge);
+    background: var(--selected);
+  }
+  .row:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   .text {
     min-width: 0;
@@ -688,10 +705,12 @@
     padding: 40px 16px;
   }
 
+  /* ---------------------------------------------------------- detail */
   .detail,
   .page {
     min-height: 0;
     min-width: 0;
+    background: var(--canvas);
   }
   .page {
     grid-column: 2 / 4;
@@ -705,7 +724,6 @@
     gap: 14px;
   }
   .ph-logo {
-    opacity: 0.85;
-    filter: drop-shadow(0 16px 26px rgba(4, 32, 46, 0.25));
+    opacity: 0.9;
   }
 </style>

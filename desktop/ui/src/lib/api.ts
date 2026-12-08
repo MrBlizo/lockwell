@@ -14,13 +14,13 @@ export interface PairedBrowser {
 
 export interface Settings {
   theme: "system" | "light" | "dark";
-  material: "acrylic" | "mica" | "none";
   autolock_minutes: number;
   lock_on_system_lock: boolean;
   lock_on_minimize: boolean;
   clipboard_clear_seconds: number;
   browser_integration: boolean;
   breach_check: boolean;
+  site_icons: boolean;
   paired_browsers: PairedBrowser[];
 }
 
@@ -45,6 +45,7 @@ export interface ItemSummary {
   title: string;
   subtitle: string;
   urls: string[];
+  icon_host: string | null;
   tags: string[];
   favorite: boolean;
   updated: number;
@@ -76,6 +77,7 @@ export interface ItemView {
   password_changed: number;
   trashed: number;
   history: { index: number; replaced: number }[];
+  icon_host: string | null;
 }
 
 export interface FieldInput {
@@ -207,6 +209,8 @@ export const api = {
   generatePassphrase: (options: PassphraseOptions) => invoke<string>("generate_passphrase", { options }),
   health: () => invoke<HealthReport>("health_report"),
   breachCheck: () => invoke<BreachReport>("breach_check"),
+  siteIconsCached: (hosts: string[]) => invoke<Record<string, string>>("site_icons_cached", { hosts }),
+  siteIconsFetch: (hosts: string[]) => invoke<Record<string, string>>("site_icons_fetch", { hosts }),
 
   importCsv: (path: string, source: CsvSource, vaultId: string) =>
     invoke<{ imported: number; skipped: number; detected: CsvSource }>("import_csv", { path, source, vaultId }),

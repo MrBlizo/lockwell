@@ -12,9 +12,11 @@ use lockwell_core::breach;
 use lockwell_core::generator::{self, PassphraseOptions, PasswordOptions};
 use lockwell_core::health;
 use lockwell_core::import::{self, CsvSource, ImportResult};
+use lockwell_core::siteicon::{self, IconCache};
 use lockwell_core::totp;
 use lockwell_core::vault::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -38,6 +40,8 @@ pub struct AppState {
     pub pending_pairs: Mutex<Vec<PendingPair>>,
     /// Why the browser connection isn't listening, if it isn't.
     pub bridge_error: Mutex<Option<String>>,
+    /// Website icons, read from their encrypted cache once unlocked.
+    pub icons: Mutex<Option<IconCache>>,
 }
 
 impl AppState {
@@ -52,6 +56,7 @@ impl AppState {
             hwnd: AtomicIsize::new(0),
             pending_pairs: Mutex::new(Vec::new()),
             bridge_error: Mutex::new(None),
+            icons: Mutex::new(None),
         }
     }
 
@@ -110,6 +115,7 @@ impl AppState {
     /// the clipboard if it still holds something Lockwell copied.
     pub fn lock_now(&self) -> bool {
         let was = self.lock_vault().take().is_some();
+        *self.icons.lock().unwrap_or_else(|p| p.into_inner()) = None;
         if let Some(seq) = self.clip_seq.lock().unwrap_or_else(|p| p.into_inner()).take() {
             platform::clear_clipboard_if(self.hwnd.load(Ordering::Relaxed), seq);
         }
@@ -162,6 +168,8 @@ pub struct ItemSummary {
     title: String,
     subtitle: String,
     urls: Vec<String>,
+    /// The website to show an icon for.
+    icon_host: Option<String>,
     tags: Vec<String>,
     favorite: bool,
     updated: u64,
@@ -196,6 +204,7 @@ pub struct ItemView {
     password_changed: u64,
     trashed: u64,
     history: Vec<HistoryView>,
+    icon_host: Option<String>,
 }
 
 /// An earlier value, without the value itself.
@@ -231,6 +240,7 @@ fn item_view(i: &Item) -> ItemView {
         password_changed: i.password_changed,
         trashed: i.trashed,
         history: i.history.iter().enumerate().map(|(index, h)| HistoryView { index, replaced: h.replaced }).collect(),
+        icon_host: i.urls().iter().find_map(|u| siteicon::icon_host(u)),
     }
 }
 
@@ -242,6 +252,7 @@ fn summary(i: &Item) -> ItemSummary {
         title: i.title.clone(),
         subtitle: i.subtitle(),
         urls: i.urls(),
+        icon_host: i.urls().iter().find_map(|u| siteicon::icon_host(u)),
         tags: i.tags.clone(),
         favorite: i.favorite,
         updated: i.updated,
@@ -886,14 +897,17 @@ pub async fn get_settings(state: State<'_, AppState>) -> Res<Settings> {
 }
 
 #[tauri::command]
-pub async fn set_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Res<Settings> {
+pub async fn set_settings(state: State<'_, AppState>, settings: Settings) -> Res<Settings> {
     let mut s = settings.sanitized();
     // Paired browsers are only changed by pairing and revoking.
     s.paired_browsers = state.settings().paired_browsers;
     if !state.demo {
         s.save(&state.dir).map_err(|e| format!("Couldn't save settings: {e}"))?;
     }
-    crate::apply_material(&app, &s.material);
+    if !s.site_icons {
+        *state.icons.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        crate::icons::delete(&state.dir);
+    }
     *state.settings.lock().unwrap_or_else(|p| p.into_inner()) = s.clone();
     Ok(s)
 }
@@ -1034,4 +1048,70 @@ mod tests {
         assert_eq!(fmt_count(3_861_493), "3,861,493");
         assert_eq!(fmt_count(12), "12");
     }
+}
+
+// ------------------------------------------------------------------ website icons
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Only hosts that a login could have produced.
+fn clean_hosts(hosts: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = hosts.into_iter().filter(|h| siteicon::icon_host(h).as_deref() == Some(h.as_str())).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+impl AppState {
+    /// Run `f` on the icon cache, reading it from disk first if needed.
+    fn with_icons<T>(&self, f: impl FnOnce(&mut IconCache) -> T) -> Res<T> {
+        let mut icons = self.icons.lock().unwrap_or_else(|p| p.into_inner());
+        if icons.is_none() {
+            let cache = if self.demo { IconCache::default() } else { self.with_vault_ro(|v| crate::icons::load(&self.dir, v))? };
+            *icons = Some(cache);
+        }
+        Ok(f(icons.as_mut().expect("loaded above")))
+    }
+}
+
+/// The icons already known for these websites (host → `data:` address).
+#[tauri::command]
+pub fn site_icons_cached(state: State<'_, AppState>, hosts: Vec<String>) -> Res<HashMap<String, String>> {
+    if !state.settings().site_icons || !state.is_unlocked() {
+        return Ok(HashMap::new());
+    }
+    let hosts = clean_hosts(hosts);
+    state.with_icons(|c| hosts.iter().filter_map(|h| Some((h.clone(), c.get(h)?.data.clone()?))).collect())
+}
+
+/// Ask these websites for their icons (only those not fetched recently), then
+/// save the cache. Returns the icons found.
+#[tauri::command]
+pub async fn site_icons_fetch(state: State<'_, AppState>, hosts: Vec<String>) -> Res<HashMap<String, String>> {
+    if !state.settings().site_icons || state.demo || !state.is_unlocked() {
+        return Ok(HashMap::new());
+    }
+    let now = now_secs();
+    let mut todo = clean_hosts(hosts);
+    todo = state.with_icons(|c| todo.into_iter().filter(|h| c.needs_fetch(h, now)).collect::<Vec<_>>())?;
+    todo.truncate(60);
+    if todo.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let fetched = tauri::async_runtime::spawn_blocking(move || crate::icons::fetch_all(todo)).await.map_err(|e| e.to_string())?;
+    // Turned off or locked while fetching: keep nothing.
+    if !state.settings().site_icons || !state.is_unlocked() {
+        return Ok(HashMap::new());
+    }
+    let found: HashMap<String, String> = fetched.iter().filter_map(|(h, d)| Some((h.clone(), d.clone()?))).collect();
+    let cache = state.with_icons(|c| {
+        for (h, d) in fetched {
+            c.insert(h, d, now);
+        }
+        c.clone()
+    })?;
+    state.with_vault_ro(|v| crate::icons::save(&state.dir, v, &cache))??;
+    Ok(found)
 }

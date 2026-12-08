@@ -7,6 +7,7 @@ pub mod bridge;
 pub mod browsers;
 pub mod commands;
 pub mod hello;
+pub mod icons;
 pub mod platform;
 pub mod store;
 
@@ -14,9 +15,9 @@ use commands::AppState;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tauri::utils::config::WindowEffectsConfig;
-use tauri::window::Effect;
-use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+#[cfg(windows)]
+use tauri::Emitter;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// `--screenshot <file.png>`: open with in-memory sample data, draw for a while,
 /// save a picture of the window and quit. Never touches the real vault.
@@ -24,23 +25,6 @@ fn screenshot_target() -> Option<PathBuf> {
     let args: Vec<String> = std::env::args().collect();
     let i = args.iter().position(|a| a == "--screenshot")?;
     args.get(i + 1).map(PathBuf::from)
-}
-
-fn effects_for(material: &str) -> Option<WindowEffectsConfig> {
-    let effect = match material {
-        "acrylic" => Effect::Acrylic,
-        "mica" => Effect::Mica,
-        _ => return None,
-    };
-    Some(WindowEffectsConfig { effects: vec![effect], ..Default::default() })
-}
-
-/// Apply the window material ("acrylic", "mica" or "none") to the main window.
-pub fn apply_material(app: &AppHandle, material: &str) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = w.set_effects(effects_for(material));
-        let _ = app.emit("material", material.to_string());
-    }
 }
 
 /// Listen for the browser extension's host on the per-user named pipe.
@@ -130,7 +114,6 @@ pub fn run() {
     if demo {
         *state.vault.lock().unwrap() = Some(lockwell_core::demo::demo_vault());
     }
-    let material = state.settings().material;
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -186,6 +169,8 @@ pub fn run() {
             commands::browser_revoke,
             commands::pair_decide,
             commands::pending_pairs,
+            commands::site_icons_cached,
+            commands::site_icons_fetch,
         ])
         .setup(move |app| {
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -193,16 +178,13 @@ pub fn run() {
                 .inner_size(1240.0, 800.0)
                 .min_inner_size(960.0, 620.0)
                 .center()
-                // Glass: a transparent, frameless window over the Windows material,
-                // with Lockwell's own title bar.
+                // A frameless window with Lockwell's own title bar. Transparent until
+                // the page paints, so there's no white flash in the dark theme.
                 .decorations(false)
                 .transparent(true)
                 .shadow(true)
                 // Nothing from the window (cache, storage) is kept on disk.
                 .incognito(true);
-            if let Some(fx) = effects_for(&material) {
-                builder = builder.effects(fx);
-            }
             // Automated checks open the window behind others without taking focus.
             let background = demo || std::env::var_os("LOCKWELL_TEST_BACKGROUND").is_some();
             if background {
