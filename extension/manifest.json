@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "Lockwell",
+  "short_name": "Lockwell",
+  "version": "1.1.0",
+  "description": "Fill and save logins with the Lockwell password manager on this computer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAraOAecabma4jvi46Oq4LJuk3cV8htWH8SjdM/zwDNYukzo3aaQ4ZpL9GcA5ffW/+S/EAKSgxLzfdxI0vLz4Qs5o+lEycU9fdOs8LAVfLgckdnmDdYvoBxPi6lGqXa9AxGMu5CyInAUs2y6vVriKO25gtpL0sSrjhRxv+gJrLFJqCzibpeZmQ7gX5cQPHTKNuBO1QSY1aSOYaxHGAGv1MJUAERnd7TGTj0bqLg3xp1YcDZXRHKd1r8coZI7PvKpdovl7rj4hfWTsAvkbcKhVa0qjlBP1G57HecA4tpLk38wHeiG8F5X8E7OIiSKawRa76u+ou/7UpuqUVqYkVnkKkKQIDAQAB",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Lockwell",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "activeTab",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ],
+  "commands": {
+    "fill-login": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+L"
+      },
+      "description": "Fill the first matching login"
+    }
+  }
+}

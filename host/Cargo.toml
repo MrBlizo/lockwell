@@ -1,0 +1,16 @@
+[package]
+name = "lockwell-host"
+description = "Lockwell's native-messaging host: passes browser-extension requests to the Lockwell desktop app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "lockwell-host"
+path = "src/main.rs"
+
+[dependencies]
+lockwell-core.workspace = true
+lockwell-winpipe = { path = "../crates/winpipe" }
+serde_json.workspace = true

@@ -1,0 +1,15 @@
+# Build output
+/target/
+desktop/ui/node_modules/
+desktop/ui/dist/
+desktop/gen/
+desktop/binaries/
+*.msi
+*.zip
+
+# Never commit vaults, backups, keys or local test data
+*.lockwell
+*.lwbackup
+*.pem
+*.key
+.env

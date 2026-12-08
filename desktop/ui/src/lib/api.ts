@@ -1,0 +1,264 @@
+// Typed wrappers around Lockwell's Rust commands. The window never holds keys;
+// concealed values arrive only through `revealField`, one at a time.
+import { invoke } from "@tauri-apps/api/core";
+
+export type ItemKind = "login" | "secure_note" | "credit_card" | "identity" | "api_credential";
+export type FieldKind = "text" | "concealed" | "url" | "email" | "phone" | "date" | "month_year" | "totp";
+
+export interface PairedBrowser {
+  name: string;
+  key_hash: string;
+  added: number;
+  last_used: number;
+}
+
+export interface Settings {
+  theme: "system" | "light" | "dark";
+  material: "acrylic" | "mica" | "none";
+  autolock_minutes: number;
+  lock_on_system_lock: boolean;
+  lock_on_minimize: boolean;
+  clipboard_clear_seconds: number;
+  browser_integration: boolean;
+  breach_check: boolean;
+  paired_browsers: PairedBrowser[];
+}
+
+export interface Status {
+  state: "setup" | "locked" | "unlocked";
+  demo: boolean;
+  settings: Settings;
+  location: string;
+  quick_unlock: boolean;
+}
+
+export interface VaultMeta {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface ItemSummary {
+  id: string;
+  vault_id: string;
+  kind: ItemKind;
+  title: string;
+  subtitle: string;
+  urls: string[];
+  tags: string[];
+  favorite: boolean;
+  updated: number;
+  trashed: number;
+  has_totp: boolean;
+  has_password: boolean;
+}
+
+export interface FieldView {
+  id: string;
+  key: string;
+  label: string;
+  kind: FieldKind;
+  value: string | null;
+  has_value: boolean;
+}
+
+export interface ItemView {
+  id: string;
+  vault_id: string;
+  kind: ItemKind;
+  title: string;
+  favorite: boolean;
+  tags: string[];
+  notes: string;
+  fields: FieldView[];
+  created: number;
+  updated: number;
+  password_changed: number;
+  trashed: number;
+  history: { index: number; replaced: number }[];
+}
+
+export interface FieldInput {
+  id: string | null;
+  key: string;
+  label: string;
+  kind: FieldKind;
+  value: string | null;
+}
+
+export interface ItemInput {
+  id: string | null;
+  vault_id: string;
+  kind: ItemKind;
+  title: string;
+  favorite: boolean;
+  tags: string[];
+  notes: string;
+  fields: FieldInput[];
+}
+
+export interface Strength {
+  score: number;
+  guesses_log10: number;
+  crack_time: string;
+  warning: string;
+  suggestions: string[];
+}
+
+export interface PasswordOptions {
+  length: number;
+  lowercase: boolean;
+  uppercase: boolean;
+  digits: boolean;
+  symbols: boolean;
+  exclude_lookalikes: boolean;
+}
+
+export interface PassphraseOptions {
+  words: number;
+  separator: string;
+  capitalize: boolean;
+  include_number: boolean;
+}
+
+export interface HealthEntry {
+  id: string;
+  title: string;
+  subtitle: string;
+  kind: ItemKind;
+  detail: string;
+}
+
+export interface HealthReport {
+  checked: number;
+  score: number;
+  weak: HealthEntry[];
+  reused: { count: number; items: HealthEntry[] }[];
+  old: HealthEntry[];
+}
+
+export interface TotpView {
+  code: string;
+  period: number;
+  remaining: number;
+}
+
+export interface BreachReport {
+  checked: number;
+  breached: HealthEntry[];
+}
+
+export interface BridgeStatus {
+  supported: boolean;
+  host_found: boolean;
+  browsers: { name: string; registered: boolean }[];
+  extension_id: string;
+  error: string | null;
+}
+
+export interface PairRequest {
+  id: string;
+  client: string;
+  code: string;
+}
+
+export type CsvSource = "auto" | "one_password" | "bitwarden" | "chrome" | "firefox";
+
+export const api = {
+  status: () => invoke<Status>("status"),
+  strength: (password: string) => invoke<Strength>("password_strength", { password }),
+  createAccount: (password: string) => invoke<void>("create_account", { password }),
+  unlock: (password: string) => invoke<void>("unlock", { password }),
+  unlockWithHello: () => invoke<void>("unlock_with_hello"),
+  lock: () => invoke<void>("lock"),
+  changeMasterPassword: (current: string, next: string) =>
+    invoke<{ quick_unlock_reset: boolean }>("change_master_password", { current, new: next }),
+  helloStatus: () => invoke<{ available: boolean; enabled: boolean }>("hello_status"),
+  helloEnable: () => invoke<void>("hello_enable"),
+  helloDisable: () => invoke<void>("hello_disable"),
+
+  listVaults: () => invoke<VaultMeta[]>("list_vaults"),
+  createVault: (name: string) => invoke<VaultMeta>("create_vault", { name }),
+  renameVault: (id: string, name: string) => invoke<void>("rename_vault", { id, name }),
+  deleteVault: (id: string, moveTo: string | null = null) => invoke<void>("delete_vault", { id, moveTo }),
+
+  listItems: () => invoke<ItemSummary[]>("list_items"),
+  listTrash: () => invoke<ItemSummary[]>("list_trash"),
+  getItem: (id: string) => invoke<ItemView>("get_item", { id }),
+  newItem: (kind: ItemKind, vaultId: string) => invoke<ItemView>("new_item", { kind, vaultId }),
+  revealField: (itemId: string, fieldId: string) => invoke<string>("reveal_field", { itemId, fieldId }),
+  copyField: (itemId: string, fieldId: string) => invoke<number>("copy_field", { itemId, fieldId }),
+  copyPrimary: (itemId: string) => invoke<number>("copy_primary", { itemId }),
+  copyText: (text: string) => invoke<number>("copy_text", { text }),
+  totp: (itemId: string) => invoke<TotpView | null>("totp_code", { itemId }),
+  saveItem: (input: ItemInput) => invoke<string>("save_item", { input }),
+  deleteItem: (id: string) => invoke<void>("delete_item", { id }),
+  restoreItem: (id: string) => invoke<void>("restore_item", { id }),
+  deleteForever: (id: string) => invoke<void>("delete_forever", { id }),
+  emptyTrash: () => invoke<number>("empty_trash"),
+  setFavorite: (id: string, favorite: boolean) => invoke<void>("set_favorite", { id, favorite }),
+  moveItem: (id: string, vaultId: string) => invoke<void>("move_item", { id, vaultId }),
+  duplicateItem: (id: string, vaultId: string) => invoke<string>("duplicate_item", { id, vaultId }),
+  revealHistory: (itemId: string, index: number) => invoke<string>("reveal_history", { itemId, index }),
+  copyHistory: (itemId: string, index: number) => invoke<number>("copy_history", { itemId, index }),
+  openUrl: (url: string) => invoke<void>("open_url", { url }),
+
+  generatePassword: (options: PasswordOptions) => invoke<string>("generate_password", { options }),
+  generatePassphrase: (options: PassphraseOptions) => invoke<string>("generate_passphrase", { options }),
+  health: () => invoke<HealthReport>("health_report"),
+  breachCheck: () => invoke<BreachReport>("breach_check"),
+
+  importCsv: (path: string, source: CsvSource, vaultId: string) =>
+    invoke<{ imported: number; skipped: number; detected: CsvSource }>("import_csv", { path, source, vaultId }),
+  exportBackup: (path: string, password: string) => invoke<number>("export_backup", { path, password }),
+  importBackup: (path: string, password: string) => invoke<number>("import_backup", { path, password }),
+
+  getSettings: () => invoke<Settings>("get_settings"),
+  setSettings: (settings: Settings) => invoke<Settings>("set_settings", { settings }),
+  kdfInfo: () => invoke<{ memory_kib: number; iterations: number; parallelism: number }>("kdf_info"),
+
+  browsersStatus: () => invoke<BridgeStatus>("browsers_status"),
+  browsersRegister: () => invoke<BridgeStatus>("browsers_register"),
+  browsersUnregister: () => invoke<BridgeStatus>("browsers_unregister"),
+  browserRevoke: (keyHash: string) => invoke<Settings>("browser_revoke", { keyHash }),
+  pairDecide: (id: string, approve: boolean) => invoke<void>("pair_decide", { id, approve }),
+  pendingPairs: () => invoke<PairRequest[]>("pending_pairs"),
+};
+
+export const KIND_LABEL: Record<ItemKind, string> = {
+  login: "Login",
+  secure_note: "Secure Note",
+  credit_card: "Credit Card",
+  identity: "Identity",
+  api_credential: "API Credential",
+};
+
+export const KIND_PLURAL: Record<ItemKind, string> = {
+  login: "Logins",
+  secure_note: "Secure Notes",
+  credit_card: "Credit Cards",
+  identity: "Identities",
+  api_credential: "API Credentials",
+};
+
+export const KINDS: ItemKind[] = ["login", "secure_note", "credit_card", "identity", "api_credential"];
+
+export function errText(e: unknown): string {
+  if (typeof e === "string") return e;
+  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
+  return "Something went wrong.";
+}
+
+export function relativeDays(secs: number): string {
+  if (!secs) return "—";
+  const days = Math.floor((Date.now() / 1000 - secs) / 86400);
+  if (days <= 0) return "today";
+  if (days === 1) return "yesterday";
+  if (days < 30) return `${days} days ago`;
+  return formatDate(secs);
+}
+
+export function formatDate(secs: number): string {
+  if (!secs) return "—";
+  return new Date(secs * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}

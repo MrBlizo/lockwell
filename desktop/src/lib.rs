@@ -1,0 +1,293 @@
+//! Lockwell — Your secrets, kept well.
+//!
+//! All security logic lives in Rust (`lockwell-core` and this crate); the
+//! window (Svelte) only shows what these commands hand it.
+
+pub mod bridge;
+pub mod browsers;
+pub mod commands;
+pub mod hello;
+pub mod platform;
+pub mod store;
+
+use commands::AppState;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+use tauri::utils::config::WindowEffectsConfig;
+use tauri::window::Effect;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// `--screenshot <file.png>`: open with in-memory sample data, draw for a while,
+/// save a picture of the window and quit. Never touches the real vault.
+fn screenshot_target() -> Option<PathBuf> {
+    let args: Vec<String> = std::env::args().collect();
+    let i = args.iter().position(|a| a == "--screenshot")?;
+    args.get(i + 1).map(PathBuf::from)
+}
+
+fn effects_for(material: &str) -> Option<WindowEffectsConfig> {
+    let effect = match material {
+        "acrylic" => Effect::Acrylic,
+        "mica" => Effect::Mica,
+        _ => return None,
+    };
+    Some(WindowEffectsConfig { effects: vec![effect], ..Default::default() })
+}
+
+/// Apply the window material ("acrylic", "mica" or "none") to the main window.
+pub fn apply_material(app: &AppHandle, material: &str) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_effects(effects_for(material));
+        let _ = app.emit("material", material.to_string());
+    }
+}
+
+/// Listen for the browser extension's host on the per-user named pipe.
+#[cfg(windows)]
+fn start_bridge(app: AppHandle) {
+    use lockwell_winpipe as wp;
+    std::thread::spawn(move || {
+        let set_error = |m: Option<String>| {
+            *app.state::<AppState>().bridge_error.lock().unwrap_or_else(|p| p.into_inner()) = m;
+        };
+        let name = match wp::current_user_sid() {
+            Ok(sid) => lockwell_core::bridge::pipe_name(&sid),
+            Err(e) => return set_error(Some(format!("Couldn't read the Windows user: {e}"))),
+        };
+        let mut first = true;
+        loop {
+            let server = match wp::Server::create(&name, first) {
+                Ok(s) => s,
+                Err(e) if first => {
+                    return set_error(Some(format!(
+                        "Another program is already using Lockwell's browser connection ({e}). Close other copies of Lockwell and restart it."
+                    )))
+                }
+                Err(_) => {
+                    std::thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+            };
+            first = false;
+            let Ok(conn) = server.accept() else { continue };
+            let app = app.clone();
+            std::thread::spawn(move || serve(app, conn));
+        }
+    });
+}
+
+#[cfg(windows)]
+fn serve(app: AppHandle, mut conn: lockwell_winpipe::Connection) {
+    use lockwell_core::bridge::{self, ErrorCode, HostEnvelope, Response};
+    use lockwell_winpipe as wp;
+    let genuine = match (conn.client_path(), wp::expected_peer("lockwell-host.exe")) {
+        (Ok(client), Ok(want)) => wp::same_path(&client, &want),
+        _ => false,
+    };
+    let response = if !genuine {
+        Response::error(ErrorCode::Denied, "Only Lockwell's own browser host may connect.")
+    } else {
+        match bridge::read_frame(&mut conn.file).ok().and_then(|b| serde_json::from_slice::<HostEnvelope>(&b).ok()) {
+            Some(env) => {
+                let st = app.state::<AppState>();
+                let notify = |n: crate::bridge::Notice| match n {
+                    crate::bridge::Notice::PairRequest(p) => {
+                        let _ = app.emit("pair-request", p);
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.unminimize();
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                    }
+                    crate::bridge::Notice::VaultChanged => {
+                        let _ = app.emit("vault-changed", ());
+                    }
+                };
+                crate::bridge::handle(&st, env, &notify)
+            }
+            None => Response::error(ErrorCode::BadRequest, "The request couldn't be read."),
+        }
+    };
+    let _ = bridge::write_frame(&mut conn.file, &serde_json::to_vec(&response).unwrap_or_default());
+    // Wait until the host has read the answer before closing our end.
+    let _ = conn.file.sync_all();
+}
+
+#[cfg(not(windows))]
+fn start_bridge(app: AppHandle) {
+    *app.state::<AppState>().bridge_error.lock().unwrap_or_else(|p| p.into_inner()) =
+        Some("The browser extension works with Lockwell for Windows.".into());
+}
+
+pub fn run() {
+    let shot = screenshot_target();
+    let demo = shot.is_some();
+    let state = AppState::new(store::default_dir(), demo);
+    if demo {
+        *state.vault.lock().unwrap() = Some(lockwell_core::demo::demo_vault());
+    }
+    let material = state.settings().material;
+
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            commands::status,
+            commands::password_strength,
+            commands::create_account,
+            commands::unlock,
+            commands::unlock_with_hello,
+            commands::lock,
+            commands::change_master_password,
+            commands::hello_status,
+            commands::hello_enable,
+            commands::hello_disable,
+            commands::list_vaults,
+            commands::create_vault,
+            commands::rename_vault,
+            commands::delete_vault,
+            commands::list_items,
+            commands::list_trash,
+            commands::get_item,
+            commands::new_item,
+            commands::reveal_field,
+            commands::copy_field,
+            commands::copy_primary,
+            commands::copy_text,
+            commands::totp_code,
+            commands::save_item,
+            commands::delete_item,
+            commands::restore_item,
+            commands::delete_forever,
+            commands::empty_trash,
+            commands::set_favorite,
+            commands::move_item,
+            commands::duplicate_item,
+            commands::reveal_history,
+            commands::copy_history,
+            commands::open_url,
+            commands::generate_password,
+            commands::generate_passphrase,
+            commands::health_report,
+            commands::breach_check,
+            commands::import_csv,
+            commands::export_backup,
+            commands::import_backup,
+            commands::get_settings,
+            commands::set_settings,
+            commands::kdf_info,
+            commands::browsers_status,
+            commands::browsers_register,
+            commands::browsers_unregister,
+            commands::browser_revoke,
+            commands::pair_decide,
+            commands::pending_pairs,
+        ])
+        .setup(move |app| {
+            let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Lockwell")
+                .inner_size(1240.0, 800.0)
+                .min_inner_size(960.0, 620.0)
+                .center()
+                // Glass: a transparent, frameless window over the Windows material,
+                // with Lockwell's own title bar.
+                .decorations(false)
+                .transparent(true)
+                .shadow(true)
+                // Nothing from the window (cache, storage) is kept on disk.
+                .incognito(true);
+            if let Some(fx) = effects_for(&material) {
+                builder = builder.effects(fx);
+            }
+            // Automated checks open the window behind others without taking focus.
+            let background = demo || std::env::var_os("LOCKWELL_TEST_BACKGROUND").is_some();
+            if background {
+                builder = builder
+                    .focused(false)
+                    .always_on_bottom(true)
+                    .additional_browser_args(
+                        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion \
+                         --disable-backgrounding-occluded-windows --disable-renderer-backgrounding \
+                         --disable-background-timer-throttling",
+                    );
+            }
+            let window = builder.build()?;
+
+            #[cfg(windows)]
+            if let Ok(h) = window.hwnd() {
+                let hwnd = h.0 as isize;
+                app.state::<AppState>().hwnd.store(hwnd, Ordering::Relaxed);
+                if !demo {
+                    platform::watch_window(hwnd);
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = (&window, Ordering::Relaxed);
+
+            let handle = app.handle().clone();
+            if !demo {
+                // Windows lock, sleep and (optionally) minimise.
+                let h2 = handle.clone();
+                platform::on_system_event(Box::new(move |reason| {
+                    let st = h2.state::<AppState>();
+                    let s = st.settings();
+                    let wanted = match reason {
+                        "minimize" => s.lock_on_minimize,
+                        _ => s.lock_on_system_lock,
+                    };
+                    if wanted {
+                        commands::lock_and_notify(&h2, reason);
+                    }
+                }));
+                // Idle auto-lock.
+                let h3 = handle.clone();
+                std::thread::spawn(move || loop {
+                    std::thread::sleep(Duration::from_secs(5));
+                    let st = h3.state::<AppState>();
+                    let minutes = st.settings().autolock_minutes as u64;
+                    if minutes > 0 && st.is_unlocked() && platform::idle_ms() >= minutes * 60_000 {
+                        commands::lock_and_notify(&h3, "idle");
+                    }
+                });
+                start_bridge(handle.clone());
+            }
+
+            if let Some(path) = shot.clone() {
+                let h4 = handle.clone();
+                std::thread::spawn(move || {
+                    // Let the page load and draw (≈120 frames at 60 Hz, plus start-up).
+                    std::thread::sleep(Duration::from_millis(4500));
+                    let hwnd = h4.state::<AppState>().hwnd.load(Ordering::Relaxed);
+                    let mut saved = false;
+                    for _ in 0..20 {
+                        if let Some((w, h, px)) = platform::capture_window(hwnd) {
+                            let varied = px.chunks_exact(4).any(|p| p[..3] != px[..3]);
+                            if varied {
+                                match platform::save_png(&path, w, h, &px) {
+                                    Ok(()) => saved = true,
+                                    Err(e) => eprintln!("lockwell: couldn't save screenshot: {e}"),
+                                }
+                                break;
+                            }
+                        }
+                        std::thread::sleep(Duration::from_millis(500));
+                    }
+                    if !saved {
+                        eprintln!("lockwell: no screenshot was taken");
+                    }
+                    h4.exit(if saved { 0 } else { 1 });
+                });
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Lockwell could not start");
+
+    app.run(|handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            // Leave nothing behind: wipe keys and clear our clipboard entry.
+            handle.state::<AppState>().lock_now();
+        }
+    });
+}

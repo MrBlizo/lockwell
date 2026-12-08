@@ -1,0 +1,62 @@
+name: Build and test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: desktop/ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build the browser host
+        shell: pwsh
+        run: |
+          cargo build --release -p lockwell-host
+          New-Item -ItemType Directory -Force -Path desktop\binaries | Out-Null
+          Copy-Item target\release\lockwell-host.exe desktop\binaries\lockwell-host-x86_64-pc-windows-msvc.exe
+
+      - name: UI
+        run: |
+          npm --prefix desktop/ui ci
+          npm --prefix desktop/ui run check
+          npm --prefix desktop/ui run build
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: Installer
+        working-directory: desktop
+        shell: pwsh
+        run: '& .\ui\node_modules\.bin\tauri.cmd build' 
+
+      - name: Pack the extension
+        shell: pwsh
+        run: Compress-Archive -Path extension\* -DestinationPath lockwell-extension.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockwell-windows
+          path: |
+            target/release/bundle/msi/*.msi
+            lockwell-extension.zip
+
+  linux-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p lockwell-core -p lockwell-winpipe -p lockwell-host
