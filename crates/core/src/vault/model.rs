@@ -190,7 +190,11 @@ pub fn template(kind: ItemKind) -> Vec<Field> {
             f("last_name", "Last name", Text),
             f("email", "Email", Email),
             f("phone", "Phone", Phone),
-            f("address", "Address", Text),
+            f("address", "Street address", Text),
+            f("city", "City", Text),
+            f("region", "State / province", Text),
+            f("postal_code", "Postal code", Text),
+            f("country", "Country", Text),
             f("birthday", "Date of birth", Date),
         ],
         ItemKind::ApiCredential => vec![

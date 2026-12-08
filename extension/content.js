@@ -3,6 +3,8 @@
 // * Shows a small Lockwell button inside login fields; clicking it lists the
 //   logins saved for this site and fills the chosen one.
 // * Notices when a login form is submitted and offers to save or update it.
+// * On sign-up and change-password forms, suggests a strong new password.
+// * Fills payment forms from Credit Cards and address forms from Identities.
 //
 // Everything Lockwell draws lives in a closed shadow root, so the page's own
 // scripts can't read it. Nothing is filled without a click (or Ctrl+Shift+L).
@@ -70,6 +72,111 @@
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
 
+  function setSelect(sel, test) {
+    const opt = [...sel.options].find((o) => test(o.value.trim(), o.textContent.trim()));
+    if (!opt) return false;
+    sel.focus();
+    sel.value = opt.value;
+    sel.dispatchEvent(new Event("input", { bubbles: true }));
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  // What a field is about: its name, id, placeholder, label and autocomplete hint.
+  const hay = (el) =>
+    `${el.name} ${el.id} ${el.getAttribute("placeholder") || ""} ${el.getAttribute("aria-label") || ""} ${el.labels?.[0]?.textContent || ""}`.toLowerCase();
+  const auto = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/).pop();
+  const fillable = (el) => (el instanceof HTMLInputElement && !["hidden", "checkbox", "radio", "submit", "button", "file", "image", "password"].includes(el.type)) || el instanceof HTMLSelectElement;
+
+  // ---- sign-up forms
+
+  /** A password field that wants a new password (sign-up, change password). */
+  function isNewPassword(pw) {
+    const ac = auto(pw);
+    if (ac === "new-password") return true;
+    if (ac === "current-password") return false;
+    const h = hay(pw);
+    if (/current|old|existing/.test(h)) return false;
+    if (/new|confirm|create|repeat|retype|again|verify|choose|register|sign.?up/.test(h)) return true;
+    const scope = pw.form || document;
+    if ([...scope.querySelectorAll("input[type=password]")].filter(visible).length >= 2) return true;
+    const buttons = [...scope.querySelectorAll("button, input[type=submit]")].map((b) => b.textContent || b.value || "").join(" ").toLowerCase();
+    return /sign.?up|register|create.{0,12}account|join now|get started/.test(buttons) && !/sign.?in|log.?in/.test(buttons);
+  }
+  const newPasswordFields = (pw) =>
+    [...(pw.form || document).querySelectorAll("input[type=password]")].filter((f) => visible(f) && auto(f) !== "current-password" && !/current|old|existing/.test(hay(f)));
+
+  // ---- payment forms
+
+  const CARD = {
+    number: [/^cc-number$/, /card.?num|cardnumber|ccnum|cc.?num|card.?no\b|kartennummer|num[eé]ro de (la )?carte|n[uú]mero de (la )?tarjeta/],
+    name: [/^cc-name$/, /card.?holder|name.?on.?card|nameoncard|cc.?name|titulaire/],
+    exp: [/^cc-exp$/, /expir|exp.?date|valid.?thru|valid.?until|mm.?\/.?yy|ablaufdatum/],
+    month: [/^cc-exp-month$/, /exp.{0,8}month|month|\bmm\b/],
+    year: [/^cc-exp-year$/, /exp.{0,8}year|year|\byy(yy)?\b/],
+    cvc: [/^cc-csc$/, /cvc|cvv|csc|cvn|security.?code|card.?code|card.?verification|pr[uü]fnummer/],
+  };
+  /** The card fields of the form `el` is in (month and year only next to a card number). */
+  function cardFields(el) {
+    const scope = el.form || document;
+    const inputs = [...scope.querySelectorAll("input, select")].filter((i) => fillable(i) && visible(i));
+    const taken = new Set();
+    const find = (role, not) => {
+      const hit =
+        inputs.find((i) => !taken.has(i) && CARD[role][0].test(auto(i))) ||
+        inputs.find((i) => !taken.has(i) && !auto(i).startsWith("cc-") && CARD[role][1].test(hay(i)) && !(not && not.test(hay(i))));
+      if (hit) taken.add(hit);
+      return hit;
+    };
+    const f = { number: find("number") };
+    if (!f.number) return null;
+    f.name = find("name");
+    f.cvc = find("cvc");
+    f.month = find("month", /\byy|year/);
+    f.year = find("year", /\bmm\b|month/);
+    f.exp = f.month || f.year ? null : find("exp", /month|year/);
+    return f;
+  }
+  const isCardField = (el) => {
+    const f = cardFields(el);
+    return !!f && Object.values(f).includes(el);
+  };
+
+  // ---- address forms
+
+  const ID = [
+    ["first_name", /^given-name$/, /first.?name|fname|given.?name|vorname|pr[eé]nom|nombre\b/],
+    ["last_name", /^family-name$/, /last.?name|lname|surname|family.?name|nachname|apellido/],
+    ["full_name", /^name$/, /full.?name|your.?name|^\s*name\s*$/],
+    ["email", /^email$/, /e-?mail/],
+    ["phone", /^tel(-national)?$/, /phone|mobile|\btel\b|telefon|handy/],
+    ["street", /^(street-address|address-line1)$/, /street|address.?(line)?.?1|addr1|^\s*address\s*$|adresse|strasse|calle/],
+    ["line2", /^address-line2$/, /address.?(line)?.?2|addr2|apartment|suite/],
+    ["city", /^address-level2$/, /city|town|\bort\b|ville|ciudad|locality/],
+    ["region", /^address-level1$/, /state|province|region|county|kanton/],
+    ["postal_code", /^postal-code$/, /postal|zip|post.?code|\bplz\b|code postal/],
+    ["country", /^country(-name)?$/, /country|\bland\b|pays|pa[ií]s/],
+  ];
+  function idKey(el) {
+    if (!fillable(el) || /search|coupon|promo|captcha/.test(hay(el))) return null;
+    const a = auto(el);
+    if (a.startsWith("cc-") || a === "username" || a.endsWith("password")) return null;
+    for (const [key, ac] of ID) if (ac.test(a)) return key;
+    if (a && a !== "on" && a !== "off") return null;
+    for (const [key, , re] of ID) if (re.test(hay(el))) return key;
+    return null;
+  }
+  const idFields = (el) => {
+    const out = {};
+    for (const i of [...(el.form || document).querySelectorAll("input, select")].filter((x) => visible(x))) {
+      const k = idKey(i);
+      if (k && !out[k]) out[k] = i;
+    }
+    return out;
+  };
+  /** An address-style field in a form with at least three such fields. */
+  const isAddressField = (el) => !!idKey(el) && Object.keys(idFields(el)).length >= 3;
+
   // ------------------------------------------------------------ UI (closed shadow root)
 
   const hostEl = document.createElement("lockwell-ui");
@@ -111,6 +218,9 @@
     .t { font-size: 13.5px; font-weight: 600; line-height: 1.25; }
     .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
     .empty { padding: 8px 8px 10px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .empty.small { font-size: 12px; padding-top: 4px; }
+    .pw { font: 12.5px/1.35 "Cascadia Mono", Consolas, monospace; color: var(--muted); word-break: break-all; margin-top: 2px; }
+    .av.key { background: #1a8f55; font-size: 15px; }
     .bar { position: fixed; top: 16px; right: 16px; width: 340px; padding: 16px; display: none; }
     .bar.on { display: block; animation: pop .18s ease-out; }
     .bar .title { display: flex; gap: 10px; align-items: center; font-weight: 650; font-size: 14px; }
@@ -149,6 +259,15 @@
   };
 
   let anchor = null;
+  let anchorMode = "login";
+  function modeFor(el) {
+    if (isPassword(el)) return visible(el) ? (isNewPassword(el) ? "signup" : "login") : null;
+    if (isCardField(el)) return "card";
+    const { user, pw } = loginFields();
+    if (el === user && (pw || !isAddressField(el))) return "login";
+    if (isAddressField(el)) return "address";
+    return null;
+  }
   function place() {
     if (!anchor || !anchor.isConnected || !visible(anchor)) {
       badge.classList.remove("on");
@@ -159,7 +278,10 @@
     badge.style.left = `${r.right - 32}px`;
     badge.style.top = `${r.top + (r.height - 26) / 2}px`;
     menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 308))}px`;
-    menu.style.top = `${Math.min(r.bottom + 6, innerHeight - 60)}px`;
+    // Below the field, or above it when there's no room below.
+    const h = menu.offsetHeight || 0;
+    const below = r.bottom + 6;
+    menu.style.top = `${below + h > innerHeight - 8 && r.top - 6 - h > 8 ? r.top - 6 - h : Math.min(below, innerHeight - 60)}px`;
   }
   addEventListener("scroll", place, true);
   addEventListener("resize", place);
@@ -168,14 +290,17 @@
     "focusin",
     (e) => {
       const el = e.target;
-      if (!(el instanceof HTMLInputElement)) return;
-      const { user, pw } = loginFields();
-      if (el === user || el === pw || isPassword(el)) {
-        mount();
-        anchor = el;
-        badge.classList.add("on");
-        place();
-      }
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return;
+      const mode = modeFor(el);
+      if (!mode) return;
+      mount();
+      const changed = anchor !== el;
+      anchor = el;
+      anchorMode = mode;
+      badge.classList.add("on");
+      place();
+      // Like a browser's own suggestion: offer a password as soon as an empty new-password field is focused.
+      if (mode === "signup" && changed && !el.value) openMenu();
     },
     true,
   );
@@ -202,13 +327,30 @@
     return "";
   }
 
-  async function openMenu() {
+  function menuHead(text) {
     menu.replaceChildren();
     const head = el("div", "head");
-    head.append(markEl(), el("span", null, "Lockwell"));
+    head.append(markEl(), el("span", null, text));
     menu.append(head);
     menu.classList.add("on");
     place();
+  }
+  function itemButton(letter, title, sub, onClick) {
+    const b = el("button", "item");
+    b.setAttribute("role", "option");
+    const av = el("span", "av", letter);
+    const txt = el("span");
+    txt.append(el("div", "t", title), el("div", "s", sub));
+    b.append(av, txt);
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  async function openMenu() {
+    if (anchorMode === "signup") return openSuggest();
+    if (anchorMode === "card") return openList("cards");
+    if (anchorMode === "address") return openList("identities");
+    menuHead("Lockwell");
     const r = await send({ cmd: "matches" });
     if (!r || r.type !== "matches") {
       menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
@@ -245,6 +387,119 @@
     }
     menu.querySelector(".item")?.focus();
   }
+  async function openSuggest() {
+    const field = anchor;
+    menuHead("Lockwell · Suggested password");
+    const r = await send({ cmd: "suggest" });
+    if (!r || r.type !== "generated") {
+      menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
+      return;
+    }
+    const b = el("button", "item suggest");
+    b.setAttribute("role", "option");
+    const txt = el("span");
+    txt.append(el("div", "t", "Use a strong password"), el("div", "pw", r.password));
+    b.append(el("span", "av key", "✱"), txt);
+    b.addEventListener("click", () => {
+      menu.classList.remove("on");
+      const targets = newPasswordFields(field);
+      for (const f of targets.length ? targets : [field]) setValue(f, r.password);
+      // Not "filled from Lockwell": after the form is sent, Lockwell offers to save it.
+      lastFilled = "";
+    });
+    menu.append(b, el("div", "empty small", "Lockwell offers to save it when you submit the form."));
+    place();
+    b.focus();
+  }
+
+  async function openList(what) {
+    const field = anchor;
+    menuHead(what === "cards" ? "Lockwell · Cards" : "Lockwell · Addresses");
+    const r = await send({ cmd: what });
+    const items = r?.items;
+    if (!Array.isArray(items)) {
+      menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
+      return;
+    }
+    if (!items.length) {
+      menu.append(el("div", "empty", what === "cards" ? "No credit cards in Lockwell yet." : "No identities in Lockwell yet. Add one to fill address forms."));
+      return;
+    }
+    for (const it of items) {
+      const sub = what === "cards" ? `${it.last4 ? "•••• " + it.last4 : ""}${it.cardholder ? " · " + it.cardholder : ""}` : it.name || "";
+      menu.append(
+        itemButton((it.title || "?").trim().charAt(0).toUpperCase(), it.title, sub || " ", async () => {
+          menu.classList.remove("on");
+          const d = await send({ cmd: what === "cards" ? "fill-card" : "fill-identity", itemId: it.id });
+          if (d?.type === "card") fillCard(field, d);
+          else if (d?.type === "identity") fillIdentity(field, d);
+          else if (d) showNote(messageFor(d));
+        }),
+      );
+    }
+    place();
+    menu.querySelector(".item")?.focus();
+  }
+
+  function fillCard(field, d) {
+    const f = cardFields(field);
+    if (!f) return;
+    const put = (input, value) => {
+      if (!input || !value) return;
+      if (input instanceof HTMLSelectElement) setSelect(input, (v, t) => v === value || t === value);
+      else setValue(input, value);
+    };
+    put(f.number, d.number);
+    put(f.name, d.cardholder);
+    put(f.cvc, d.cvv);
+    if (d.exp_month && d.exp_year) {
+      const yy = d.exp_year.slice(-2);
+      if (f.exp) {
+        const hint = `${f.exp.getAttribute("placeholder") || ""} ${f.exp.getAttribute("aria-label") || ""}`.toLowerCase();
+        put(f.exp, /yyyy|aaaa|jjjj/.test(hint) ? `${d.exp_month}/${d.exp_year}` : /\s\/\s/.test(hint) ? `${d.exp_month} / ${yy}` : `${d.exp_month}/${yy}`);
+      }
+      const m = +d.exp_month;
+      if (f.month instanceof HTMLSelectElement) setSelect(f.month, (v, t) => +v === m || +t === m || t.toLowerCase().startsWith(new Date(2000, m - 1, 1).toLocaleString("en", { month: "short" }).toLowerCase()));
+      else put(f.month, d.exp_month);
+      if (f.year instanceof HTMLSelectElement) setSelect(f.year, (v, t) => v === d.exp_year || v === yy || t === d.exp_year || t === yy);
+      else if (f.year) put(f.year, (f.year.maxLength === 2 || /\byy\b/.test(hay(f.year))) && !/yyyy/.test(hay(f.year)) ? yy : d.exp_year);
+    }
+  }
+
+  function fillIdentity(field, d) {
+    const f = idFields(field);
+    const lines = (d.street || "").split(/\r?\n/);
+    const values = {
+      first_name: d.first_name,
+      last_name: d.last_name,
+      full_name: `${d.first_name} ${d.last_name}`.trim(),
+      email: d.email,
+      phone: d.phone,
+      street: f.line2 ? lines[0] : lines.join(", "),
+      line2: lines.slice(1).join(", "),
+      city: d.city,
+      region: d.region,
+      postal_code: d.postal_code,
+      country: d.country,
+    };
+    for (const [key, input] of Object.entries(f)) {
+      const value = values[key];
+      if (!value) continue;
+      if (input instanceof HTMLSelectElement) {
+        const want = value.toLowerCase();
+        setSelect(input, (v, t) => v.toLowerCase() === want || t.toLowerCase() === want);
+      } else {
+        setValue(input, value);
+      }
+    }
+  }
+
+  function showNote(text) {
+    if (!text) return;
+    menuHead("Lockwell");
+    menu.append(el("div", "empty", text));
+  }
+
   badge.addEventListener("click", (e) => {
     e.preventDefault();
     menu.classList.contains("on") ? menu.classList.remove("on") : openMenu();

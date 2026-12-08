@@ -11,8 +11,7 @@
 
 use crate::commands::AppState;
 use crate::store::PairedBrowser;
-use lockwell_core::bridge::{self, AppState as BridgeState, ErrorCode, HostEnvelope, MatchItem, Request, Response};
-use lockwell_core::generator::{self, PasswordOptions};
+use lockwell_core::bridge::{self, AppState as BridgeState, CardItem, ErrorCode, HostEnvelope, IdentityItem, MatchItem, Request, Response};
 use lockwell_core::matching;
 use lockwell_core::totp;
 use lockwell_core::vault::{new_id, now, template, ItemKind};
@@ -128,10 +127,20 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
                     r
                 }
                 Request::Generate => {
-                    let password = generator::generate_password(&PasswordOptions::default()).to_string();
+                    let password = st.settings().generator.generate(false).to_string();
                     notify(Notice::CopySecret(Zeroizing::new(password.clone())));
                     Response::Generated { password }
                 }
+                Request::Suggest { origin } => {
+                    if matching::parse(&origin).is_none() {
+                        return Response::error(ErrorCode::BadRequest, "Lockwell only suggests passwords on websites.");
+                    }
+                    Response::Generated { password: st.settings().generator.generate(false).to_string() }
+                }
+                Request::ListCards => list_cards(st),
+                Request::FillCard { origin, item_id } => fill_card(st, &origin, &item_id),
+                Request::ListIdentities => list_identities(st),
+                Request::FillIdentity { origin, item_id } => fill_identity(st, &origin, &item_id),
                 Request::Status | Request::Pair { .. } | Request::Launch => unreachable!(),
             }
         }
@@ -203,6 +212,85 @@ fn matches(st: &AppState, origin: &str) -> Response {
             .collect();
         items.sort_by(|a, b| b.exact.cmp(&a.exact).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())));
         Response::Matches { items }
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn list_cards(st: &AppState) -> Response {
+    st.with_vault_ro(|v| {
+        let mut items: Vec<CardItem> = v
+            .active_items()
+            .filter(|i| i.kind == ItemKind::CreditCard)
+            .map(|i| {
+                let digits: String = i.field_value("number").chars().filter(|c| c.is_ascii_digit()).collect();
+                CardItem {
+                    id: i.id.clone(),
+                    title: i.title.clone(),
+                    last4: if digits.len() >= 4 { digits[digits.len() - 4..].to_string() } else { String::new() },
+                    cardholder: i.field_value("cardholder").to_string(),
+                }
+            })
+            .collect();
+        items.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        Response::Cards { items }
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn fill_card(st: &AppState, origin: &str, item_id: &str) -> Response {
+    // Card details only go to pages the browser loaded over https.
+    if !origin.starts_with("https://") || matching::parse(origin).is_none() {
+        return Response::error(ErrorCode::BadRequest, "Lockwell only fills cards on secure (https) pages.");
+    }
+    st.with_vault_ro(|v| match v.item(item_id) {
+        Ok(i) if i.kind == ItemKind::CreditCard && !i.is_trashed() => {
+            let (exp_month, exp_year) = bridge::split_expiry(i.field_value("expiry"));
+            Response::Card {
+                cardholder: i.field_value("cardholder").to_string(),
+                number: i.field_value("number").chars().filter(|c| c.is_ascii_digit()).collect(),
+                exp_month,
+                exp_year,
+                cvv: i.field_value("cvv").to_string(),
+            }
+        }
+        _ => Response::error(ErrorCode::NoMatch, "That card is no longer in Lockwell."),
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn list_identities(st: &AppState) -> Response {
+    st.with_vault_ro(|v| {
+        let mut items: Vec<IdentityItem> = v
+            .active_items()
+            .filter(|i| i.kind == ItemKind::Identity)
+            .map(|i| IdentityItem { id: i.id.clone(), title: i.title.clone(), name: i.subtitle() })
+            .collect();
+        items.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+        Response::Identities { items }
+    })
+    .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
+}
+
+fn fill_identity(st: &AppState, origin: &str, item_id: &str) -> Response {
+    if matching::parse(origin).is_none() {
+        return Response::error(ErrorCode::BadRequest, "Lockwell only fills forms on websites.");
+    }
+    st.with_vault_ro(|v| match v.item(item_id) {
+        Ok(i) if i.kind == ItemKind::Identity && !i.is_trashed() => {
+            let f = |k: &str| i.field_value(k).trim().to_string();
+            Response::Identity {
+                first_name: f("first_name"),
+                last_name: f("last_name"),
+                email: f("email"),
+                phone: f("phone"),
+                street: f("address"),
+                city: f("city"),
+                region: f("region"),
+                postal_code: f("postal_code"),
+                country: f("country"),
+            }
+        }
+        _ => Response::error(ErrorCode::NoMatch, "That identity is no longer in Lockwell."),
     })
     .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
 }
@@ -451,5 +539,72 @@ mod tests {
         })
         .unwrap();
         assert!(n.borrow().iter().filter(|x| *x == "changed").count() >= 2);
+    }
+
+    #[test]
+    fn cards_identities_and_suggestions() {
+        let key = [9u8; 32];
+        let st = paired_state(&key);
+        let n = RefCell::new(vec![]);
+        {
+            let mut guard = st.vault.lock().unwrap();
+            let v = guard.as_mut().unwrap();
+            let vid = v.vaults[0].id.clone();
+            let mut card = lockwell_core::vault::Item::default();
+            card.vault_id = vid.clone();
+            card.kind = ItemKind::CreditCard;
+            card.title = "Visa".into();
+            card.fields = template(ItemKind::CreditCard);
+            for f in card.fields.iter_mut() {
+                match f.key.as_str() {
+                    "number" => f.value = "4111 1111 1111 1234".into(),
+                    "expiry" => f.value = "2029-03".into(),
+                    "cvv" => f.value = "321".into(),
+                    "cardholder" => f.value = "Sam Doe".into(),
+                    _ => {}
+                }
+            }
+            v.add_item(card);
+            let mut me = lockwell_core::vault::Item::default();
+            me.vault_id = vid;
+            me.kind = ItemKind::Identity;
+            me.title = "Home".into();
+            me.fields = template(ItemKind::Identity);
+            for f in me.fields.iter_mut() {
+                match f.key.as_str() {
+                    "first_name" => f.value = "Sam".into(),
+                    "city" => f.value = "Bern".into(),
+                    _ => {}
+                }
+            }
+            v.add_item(me);
+        }
+        let Response::Cards { items } = send(&st, Some(&key), Request::ListCards, &n) else { panic!() };
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].last4, "1234");
+        let id = items[0].id.clone();
+        // Never to plain-http pages or non-web origins.
+        for bad in ["http://shop.example.com", "chrome://settings", "file:///x"] {
+            let r = send(&st, Some(&key), Request::FillCard { origin: bad.into(), item_id: id.clone() }, &n);
+            assert!(matches!(r, Response::Error { .. }), "{bad}");
+        }
+        let r = send(&st, Some(&key), Request::FillCard { origin: "https://shop.example.com".into(), item_id: id.clone() }, &n);
+        assert_eq!(
+            r,
+            Response::Card { cardholder: "Sam Doe".into(), number: "4111111111111234".into(), exp_month: "03".into(), exp_year: "2029".into(), cvv: "321".into() }
+        );
+        // A login's id can't be used to read it as a card.
+        let Response::Matches { items: logins } = send(&st, Some(&key), Request::Matches { origin: "https://login.example.com".into() }, &n) else { panic!() };
+        let r = send(&st, Some(&key), Request::FillCard { origin: "https://shop.example.com".into(), item_id: logins[0].id.clone() }, &n);
+        assert!(matches!(r, Response::Error { code: ErrorCode::NoMatch, .. }));
+
+        let Response::Identities { items } = send(&st, Some(&key), Request::ListIdentities, &n) else { panic!() };
+        let Response::Identity { first_name, city, .. } = send(&st, Some(&key), Request::FillIdentity { origin: "https://shop.example.com".into(), item_id: items[0].id.clone() }, &n) else { panic!() };
+        assert_eq!((first_name.as_str(), city.as_str()), ("Sam", "Bern"));
+
+        let Response::Generated { password } = send(&st, Some(&key), Request::Suggest { origin: "https://signup.example.com".into() }, &n) else { panic!() };
+        assert_eq!(password.chars().count(), 20);
+        assert!(!n.borrow().iter().any(|x| x == "copied"), "a suggested password is not put on the clipboard");
+        assert!(matches!(send(&st, Some(&key), Request::Suggest { origin: "chrome://newtab".into() }, &n), Response::Error { .. }));
     }
 }

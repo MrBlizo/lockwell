@@ -177,6 +177,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (!t?.origin) return { type: "error", code: "no_match", message: "This page can't be filled." };
         return fillInto(t.tabId, t.origin, String(msg.itemId || ""));
       }
+      case "suggest": {
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin) return { type: "error", code: "bad_request", message: "Lockwell only suggests passwords on websites." };
+        return native({ type: "suggest", origin: t.origin });
+      }
+      case "cards":
+        return native({ type: "list_cards" });
+      case "identities":
+        return native({ type: "list_identities" });
+      case "fill-card":
+      case "fill-identity": {
+        // Only to the top frame of the tab that asked, with the origin the browser reports.
+        const t = await target(sender);
+        if (!sender.tab || !t?.origin) return { type: "error", code: "bad_request", message: "This page can't be filled." };
+        return native({ type: msg.cmd === "fill-card" ? "fill_card" : "fill_identity", origin: t.origin, item_id: String(msg.itemId || "") });
+      }
       case "offer-save":
         return offerSave(await target(sender), String(msg.username || ""), String(msg.password || ""));
       case "pending-save":
