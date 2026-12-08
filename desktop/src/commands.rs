@@ -1065,6 +1065,14 @@ pub async fn set_settings(app: AppHandle, state: State<'_, AppState>, settings: 
         *state.icons.lock().unwrap_or_else(|p| p.into_inner()) = None;
         crate::icons::delete(&state.dir);
     }
+    if s.quick_access != state.settings().quick_access && !state.demo {
+        if let Err(e) = crate::quick::set_enabled(&app, s.quick_access) {
+            s.quick_access = false;
+            let _ = s.save(&state.dir);
+            *state.settings.lock().unwrap_or_else(|p| p.into_inner()) = s;
+            return Err(e);
+        }
+    }
     if s.hide_from_capture != state.settings().hide_from_capture {
         crate::apply_capture_protection(&app, s.hide_from_capture && !state.demo);
     }

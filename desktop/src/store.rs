@@ -169,6 +169,8 @@ pub struct Settings {
     /// The folder the vault lives in, when not this computer's Lockwell folder
     /// (for example a OneDrive folder, to use the vault on several computers).
     pub vault_folder: String,
+    /// Ctrl+Shift+Space opens Quick Access.
+    pub quick_access: bool,
     /// Keep Lockwell's windows out of screenshots, screen sharing and recordings.
     pub hide_from_capture: bool,
     /// The generator's last settings (also used for passwords suggested in the browser).
@@ -190,6 +192,7 @@ impl Default for Settings {
             auto_update: true,
             generator: GeneratorPrefs::default(),
             hide_from_capture: true,
+            quick_access: true,
             vault_folder: String::new(),
             paired_browsers: Vec::new(),
         }

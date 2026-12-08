@@ -10,6 +10,7 @@ pub mod guard;
 pub mod hello;
 pub mod icons;
 pub mod net;
+pub mod quick;
 pub mod platform;
 pub mod store;
 pub mod updates;
@@ -121,6 +122,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(quick::plugin())
         .manage(updates::PendingUpdate::default())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
@@ -180,6 +182,9 @@ pub fn run() {
             commands::reset_vault_location,
             commands::site_icons_cached,
             commands::site_icons_fetch,
+            quick::quick_hide,
+            quick::quick_open_main,
+            quick::quick_copy,
             updates::update_status,
             updates::update_check,
             updates::update_install,
@@ -252,6 +257,9 @@ pub fn run() {
                 });
                 start_bridge(handle.clone());
                 start_sync(handle.clone());
+                if handle.state::<AppState>().settings().quick_access {
+                    let _ = quick::set_enabled(&handle, true);
+                }
                 // Look for a new version on GitHub, a few seconds after start.
                 if updates::enabled() && handle.state::<AppState>().settings().auto_update {
                     let h5 = handle.clone();

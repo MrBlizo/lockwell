@@ -25,6 +25,7 @@ export interface Settings {
   generator: GeneratorPrefs;
   hide_from_capture: boolean;
   vault_folder: string;
+  quick_access: boolean;
   paired_browsers: PairedBrowser[];
 }
 

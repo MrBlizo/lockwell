@@ -1,6 +1,7 @@
 import "./app.css";
 import { mount } from "svelte";
 import App from "./App.svelte";
+import QuickAccess from "./lib/QuickAccess.svelte";
 
 // The context menu would offer "Reload" etc.; Lockwell has its own actions.
 window.addEventListener("contextmenu", (e) => {
@@ -8,5 +9,6 @@ window.addEventListener("contextmenu", (e) => {
   if (!t.closest("input, textarea")) e.preventDefault();
 });
 
-const app = mount(App, { target: document.getElementById("app")! });
+// The Quick Access window loads the same page with #quick.
+const app = mount(location.hash === "#quick" ? QuickAccess : App, { target: document.getElementById("app")! });
 export default app;

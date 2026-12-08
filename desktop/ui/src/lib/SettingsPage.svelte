@@ -465,6 +465,10 @@
 
   <section class="card">
     <h2>Keyboard</h2>
+    <label class="row">
+      <div><strong>Quick Access with Ctrl+Shift+Space</strong><div class="muted">From any app, opens a small search box to find an item and copy its password, username or one-time code.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.quick_access} onchange={(e) => update({ quick_access: e.currentTarget.checked })} /><span></span></span>
+    </label>
     <div class="keys">
       <span><kbd>Ctrl F</kbd> Search</span>
       <span><kbd>Ctrl N</kbd> New item</span>
