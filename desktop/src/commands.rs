@@ -1094,6 +1094,97 @@ pub async fn import_csv(state: State<'_, AppState>, path: String, source: CsvSou
     })
 }
 
+#[derive(Serialize)]
+pub struct KdbxResult {
+    imported: usize,
+    skipped: usize,
+    files: usize,
+    files_too_large: usize,
+}
+
+/// Import a KeePass database (.kdbx). `password` and/or `keyfile` (a path)
+/// are what the KeePass database was protected with.
+#[tauri::command]
+pub async fn import_kdbx(
+    state: State<'_, AppState>,
+    path: String,
+    password: String,
+    keyfile: Option<String>,
+    vault_id: String,
+) -> Res<KdbxResult> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    let password = Zeroizing::new(password);
+    let data = Zeroizing::new(std::fs::read(Path::new(&path)).map_err(|e| format!("Couldn't read that file: {e}"))?);
+    let key = match keyfile.as_deref().filter(|k| !k.is_empty()) {
+        Some(k) => Some(Zeroizing::new(std::fs::read(k).map_err(|e| format!("Couldn't read the key file: {e}"))?)),
+        None => None,
+    };
+    // Opening runs the database's key derivation, which can take a few seconds.
+    let db = tauri::async_runtime::spawn_blocking(move || {
+        lockwell_core::kdbx::open(&data, Some(password.as_str()), key.as_deref().map(|k| &k[..]))
+    })
+    .await
+    .map_err(err)??;
+    let vault_dir = state.vault_dir();
+    state.with_vault(true, |v| {
+        if !v.vaults.iter().any(|m| m.id == vault_id) {
+            return Err("Choose a vault to import into.".into());
+        }
+        let r = lockwell_core::kdbx::import(&db, &vault_id);
+        let ids: Vec<String> = r.items.into_iter().map(|i| v.add_item(i)).collect();
+        let mut files = 0;
+        for a in &r.attachments {
+            let item_id = &ids[a.item];
+            let id = new_id();
+            let Ok(target) = crate::attachments::file(&vault_dir, &id) else { continue };
+            let Ok(sealed) = v.seal_attachment(item_id, &id, &a.data) else { continue };
+            if store::write_atomic(&target, &sealed).is_err() {
+                continue;
+            }
+            if let Ok(item) = v.item_mut(item_id) {
+                let name: String = a.name.chars().take(200).collect();
+                item.attachments.push(lockwell_core::vault::Attachment { id, name, size: a.data.len() as u64, added: now() });
+                files += 1;
+            }
+        }
+        Ok(KdbxResult { imported: ids.len(), skipped: r.skipped, files, files_too_large: r.too_large })
+    })
+}
+
+/// Import a Credential Exchange Format (CXF) file from another password manager.
+#[tauri::command]
+pub async fn import_cxf(state: State<'_, AppState>, path: String, vault_id: String) -> Res<KdbxResult> {
+    let data = Zeroizing::new(std::fs::read(Path::new(&path)).map_err(|e| format!("Couldn't read that file: {e}"))?);
+    state.with_vault(true, |v| {
+        if !v.vaults.iter().any(|m| m.id == vault_id) {
+            return Err("Choose a vault to import into.".into());
+        }
+        let r = lockwell_core::cxf::import(&data, &vault_id)?;
+        let imported = r.items.len();
+        for i in r.items {
+            v.add_item(i);
+        }
+        Ok(KdbxResult { imported, skipped: r.skipped, files: 0, files_too_large: 0 })
+    })
+}
+
+/// Export every item (not attachments) as a CXF file for another password
+/// manager. The file is not encrypted.
+#[tauri::command]
+pub async fn export_cxf(state: State<'_, AppState>, path: String) -> Res<usize> {
+    if state.demo {
+        return Err("Not in sample-data mode.".into());
+    }
+    let (json, n) = state.with_vault_ro(|v| {
+        let doc = lockwell_core::cxf::export(v);
+        (Zeroizing::new(serde_json::to_vec_pretty(&doc).unwrap_or_default()), v.active_items().count())
+    })?;
+    store::write_atomic(Path::new(&path), &json).map_err(|e| format!("Couldn't write the file: {e}"))?;
+    Ok(n)
+}
+
 #[tauri::command]
 pub async fn export_backup(state: State<'_, AppState>, path: String, password: String) -> Res<usize> {
     let password = Zeroizing::new(password);

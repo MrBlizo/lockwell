@@ -202,6 +202,75 @@
     }
   }
 
+  function summary(r: { imported: number; skipped: number; files: number; files_too_large: number }) {
+    let t = `Imported ${r.imported} item${r.imported === 1 ? "" : "s"}`;
+    if (r.files) t += ` and ${r.files} attached file${r.files === 1 ? "" : "s"}`;
+    if (r.skipped) t += ` (${r.skipped} empty or in the recycle bin skipped)`;
+    if (r.files_too_large) t += `. ${r.files_too_large} file${r.files_too_large === 1 ? " was" : "s were"} larger than 25 MB and left out`;
+    return t + ".";
+  }
+
+  // KeePass (.kdbx)
+  let kdbx = $state<null | { path: string; keyfile: string | null }>(null);
+  let kpw = $state("");
+  let kBusy = $state(false);
+  let kError = $state("");
+  const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
+  async function startKdbx() {
+    const path = await open({ multiple: false, directory: false, filters: [{ name: "KeePass database", extensions: ["kdbx"] }] });
+    if (!path || Array.isArray(path)) return;
+    kpw = kError = "";
+    kdbx = { path, keyfile: null };
+  }
+  async function chooseKeyfile() {
+    const path = await open({ multiple: false, directory: false, title: "Choose the KeePass key file" });
+    if (kdbx && typeof path === "string") kdbx.keyfile = path;
+  }
+  async function runKdbx(e: Event) {
+    e.preventDefault();
+    if (!kdbx || kBusy) return;
+    if (!kpw && !kdbx.keyfile) return (kError = "Enter the KeePass database's password, or choose its key file.");
+    kBusy = true;
+    kError = "";
+    try {
+      const r = await api.importKdbx(kdbx.path, kpw, kdbx.keyfile, importVault);
+      kdbx = null;
+      kpw = "";
+      await onChanged();
+      toast(summary(r), "ok", 7000);
+    } catch (err) {
+      kError = errText(err);
+    } finally {
+      kBusy = false;
+    }
+  }
+
+  // Credential Exchange Format (CXF)
+  async function importCxf() {
+    const path = await open({ multiple: false, directory: false, filters: [{ name: "Credential Exchange file", extensions: ["json", "cxf"] }] });
+    if (!path || Array.isArray(path)) return;
+    try {
+      const r = await api.importCxf(path, importVault);
+      await onChanged();
+      toast(`${summary(r)} Delete the file now — it isn't encrypted.`, "ok", 7000);
+    } catch (e) {
+      toast(errText(e), "error", 6000);
+    }
+  }
+  let cxfConfirm = $state(false);
+  async function exportCxf() {
+    cxfConfirm = false;
+    const day = new Date().toISOString().slice(0, 10);
+    const path = await save({ defaultPath: `lockwell-export-${day}.json`, filters: [{ name: "Credential Exchange file", extensions: ["json"] }] });
+    if (!path) return;
+    try {
+      const n = await api.exportCxf(path);
+      toast(`Exported ${n} items. Import the file into your other app, then delete it — it isn't encrypted.`, "ok", 8000);
+    } catch (e) {
+      toast(errText(e), "error", 6000);
+    }
+  }
+
   let backupDialog = $state<null | { mode: "export" | "import"; path?: string }>(null);
   let bpw = $state("");
   let bpw2 = $state("");
@@ -429,7 +498,7 @@
 
   <section class="card">
     <h2>Import</h2>
-    <p class="muted">Bring in logins from a CSV export of 1Password, Bitwarden, Chrome or Firefox.</p>
+    <p class="muted">Bring in your passwords from another app: a CSV export of 1Password, Bitwarden, Chrome or Firefox, a KeePass database, or a Credential Exchange (CXF) file.</p>
     <div class="import">
       <div><label class="label" for="src">Exported from</label>
         <select id="src" bind:value={source}>
@@ -445,6 +514,10 @@
       </div>
       <button class="btn" onclick={importCsv}><Icon name="upload" size={16} /> Choose CSV file…</button>
     </div>
+    <div class="btns">
+      <button class="btn" onclick={startKdbx}><Icon name="upload" size={16} /> KeePass database (.kdbx)…</button>
+      <button class="btn" onclick={importCxf}><Icon name="upload" size={16} /> Credential Exchange file…</button>
+    </div>
   </section>
 
   <section class="card">
@@ -453,6 +526,10 @@
     <div class="btns">
       <button class="btn" onclick={startExport}><Icon name="download" size={16} /> Export backup…</button>
       <button class="btn" onclick={startImport}><Icon name="upload" size={16} /> Restore from backup…</button>
+    </div>
+    <p class="muted small-gap">Moving to another password manager? Export in the standard Credential Exchange Format (CXF), which other apps can import.</p>
+    <div class="btns">
+      <button class="btn" onclick={() => (cxfConfirm = true)} disabled={demo}><Icon name="download" size={16} /> Export for another app…</button>
     </div>
   </section>
 
@@ -537,6 +614,39 @@
       <div class="end">
         <button class="btn" onclick={() => (deleting = null)}>Cancel</button>
         <button class="btn danger solid" onclick={removeVault}>Move items and delete</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if kdbx}
+  <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && !kBusy && (kdbx = null)}>
+    <form class="dialog glass" onsubmit={runKdbx}>
+      <h2>Import a KeePass database</h2>
+      <p class="muted"><span class="mono">{baseName(kdbx.path)}</span> → {vaults.find((v) => v.id === importVault)?.name ?? "vault"}. Enter what the database is locked with. Its groups become tags; entries in its recycle bin are left out.</p>
+      <!-- svelte-ignore a11y_autofocus -->
+      <div><label class="label" for="kp">KeePass master password</label><input id="kp" type="password" bind:value={kpw} autofocus autocomplete="off" /></div>
+      <div class="keyfile">
+        <button type="button" class="btn" onclick={chooseKeyfile}><Icon name="file" size={16} /> {kdbx.keyfile ? "Change key file…" : "Key file (if it has one)…"}</button>
+        {#if kdbx.keyfile}<span class="mono faint">{baseName(kdbx.keyfile)}</span>{/if}
+      </div>
+      {#if kError}<div class="error">{kError}</div>{/if}
+      <div class="end">
+        <button type="button" class="btn" onclick={() => (kdbx = null)} disabled={kBusy}>Cancel</button>
+        <button class="btn primary" disabled={kBusy}>{kBusy ? "Opening…" : "Import"}</button>
+      </div>
+    </form>
+  </div>
+{/if}
+
+{#if cxfConfirm}
+  <div class="overlay" role="presentation" onclick={(e) => e.target === e.currentTarget && (cxfConfirm = false)}>
+    <div class="dialog glass" role="dialog" aria-modal="true">
+      <h2>Export for another app?</h2>
+      <p class="muted">The file will contain every password, card and note in readable form, so anyone who gets it can read them. Import it into your other app straight away, then delete it. Attached files aren't included.</p>
+      <div class="end">
+        <button class="btn" onclick={() => (cxfConfirm = false)}>Cancel</button>
+        <button class="btn primary" onclick={exportCxf}>Choose where to save…</button>
       </div>
     </div>
   </div>
@@ -739,5 +849,14 @@
   }
   .dialog p {
     margin: 0;
+  }
+  .keyfile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .small-gap {
+    margin-top: 14px;
   }
 </style>

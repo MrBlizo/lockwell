@@ -198,6 +198,13 @@ export interface PairRequest {
 
 export type CsvSource = "auto" | "one_password" | "bitwarden" | "chrome" | "firefox";
 
+export interface ImportSummary {
+  imported: number;
+  skipped: number;
+  files: number;
+  files_too_large: number;
+}
+
 export interface EmergencyKitInfo {
   vault_id: string;
   folder: string;
@@ -267,6 +274,10 @@ export const api = {
   importCsv: (path: string, source: CsvSource, vaultId: string) =>
     invoke<{ imported: number; skipped: number; detected: CsvSource }>("import_csv", { path, source, vaultId }),
   exportBackup: (path: string, password: string) => invoke<number>("export_backup", { path, password }),
+  importKdbx: (path: string, password: string, keyfile: string | null, vaultId: string) =>
+    invoke<ImportSummary>("import_kdbx", { path, password, keyfile, vaultId }),
+  importCxf: (path: string, vaultId: string) => invoke<ImportSummary>("import_cxf", { path, vaultId }),
+  exportCxf: (path: string) => invoke<number>("export_cxf", { path }),
   importBackup: (path: string, password: string) => invoke<number>("import_backup", { path, password }),
 
   getSettings: () => invoke<Settings>("get_settings"),
