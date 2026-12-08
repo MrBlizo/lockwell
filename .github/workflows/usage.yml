@@ -1,0 +1,41 @@
+name: Daily usage
+
+# Once a day, records how many Lockwell apps checked for updates (close to daily
+# users), how many Firefox add-ons checked, and new downloads, from GitHub's own
+# download counters (scripts/usage.py). Lockwell sends nothing about its users.
+# Results go to the "stats" branch (README.md and usage.csv), never to main,
+# and to this workflow's summary page.
+on:
+  schedule:
+    - cron: "47 23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: usage
+  cancel-in-progress: false
+
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Count
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git fetch --depth 1 origin stats; then
+            git worktree add stats-branch FETCH_HEAD
+            git -C stats-branch switch -c stats
+          else
+            git worktree add --orphan -b stats stats-branch
+          fi
+          python3 scripts/usage.py "${{ github.repository }}" stats-branch
+          cd stats-branch
+          git add README.md usage.csv
+          git commit -m "chore: usage for $(date -u +%F)" || exit 0
+          git push origin stats

@@ -278,13 +278,19 @@ pub fn run() {
                 if handle.state::<AppState>().settings().quick_access {
                     let _ = quick::set_enabled(&handle, true);
                 }
-                // Look for a new version on GitHub, a few seconds after start.
-                if updates::enabled() && handle.state::<AppState>().settings().auto_update {
+                // Look for a new version on GitHub a few seconds after start, then
+                // once a day while Lockwell stays open (it often lives in the tray).
+                if updates::enabled() {
                     let h5 = handle.clone();
                     tauri::async_runtime::spawn(async move {
                         tokio_sleep(Duration::from_secs(6)).await;
-                        if let Ok(Some(info)) = updates::check(&h5).await {
-                            let _ = tauri::Emitter::emit(&h5, "update-available", info);
+                        loop {
+                            if h5.state::<AppState>().settings().auto_update {
+                                if let Ok(Some(info)) = updates::check(&h5).await {
+                                    let _ = tauri::Emitter::emit(&h5, "update-available", info);
+                                }
+                            }
+                            tokio_sleep(Duration::from_secs(24 * 60 * 60)).await;
                         }
                     });
                 }
