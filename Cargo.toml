@@ -6,7 +6,7 @@ members = ["crates/core", "crates/winpipe", "desktop", "host"]
 version = "1.1.0"
 edition = "2021"
 rust-version = "1.77"
-license = "LicenseRef-AllRightsReserved"
+license = "MIT"
 repository = "https://github.com/MrBlizo/lockwell"
 
 [workspace.dependencies]

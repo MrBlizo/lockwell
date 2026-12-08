@@ -83,4 +83,8 @@ To try it without touching a real vault, set `LOCKWELL_DATA_DIR` to an empty tes
 
 Lockwell is a personal project. The Windows-specific parts (Windows Hello, the named pipe, registry registration) are built and tested by the GitHub Actions workflow on Windows; please report anything that doesn't work.
 
-© 2026 MrBlizo. All rights reserved — no open-source license has been chosen yet.
+## License
+
+Lockwell is open source under the [MIT License](LICENSE). Contributions are welcome — please open an issue first for anything security-related.
+
+© 2026 MrBlizo
