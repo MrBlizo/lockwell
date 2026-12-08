@@ -146,6 +146,7 @@ mod tests {
             password_changed: changed,
             trashed: 0,
             history: Vec::new(),
+            attachments: Vec::new(),
         }
     }
 

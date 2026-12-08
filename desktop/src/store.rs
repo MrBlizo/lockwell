@@ -56,9 +56,11 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Save a new version of the vault, keeping the previous five as backups.
-pub fn save_vault(dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let current = vault_path(dir);
-    if current.exists() {
+/// Write the vault to `path`, first keeping the previous version as automatic
+/// backup 1 (of [`BACKUPS_KEPT`]) in `dir` (this computer's Lockwell folder,
+/// also when the vault itself lives in a synced folder).
+pub fn save_vault(path: &Path, dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if path.exists() {
         fs::create_dir_all(dir.join("backups"))?;
         let _ = fs::remove_file(backup_path(dir, BACKUPS_KEPT));
         for n in (1..BACKUPS_KEPT).rev() {
@@ -67,9 +69,16 @@ pub fn save_vault(dir: &Path, bytes: &[u8]) -> std::io::Result<()> {
                 fs::rename(&from, backup_path(dir, n + 1))?;
             }
         }
-        fs::copy(&current, backup_path(dir, 1))?;
+        fs::copy(path, backup_path(dir, 1))?;
     }
-    write_atomic(&current, bytes)
+    write_atomic(path, bytes)
+}
+
+/// Size and modification time of a file, to notice when something else changed it.
+pub fn stamp(path: &Path) -> Option<(u64, u128)> {
+    let m = fs::metadata(path).ok()?;
+    let t = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    Some((m.len(), t))
 }
 
 /// Delete every automatic backup. Used after a master-password change: the
@@ -109,6 +118,36 @@ pub struct PairedBrowser {
     pub last_used: u64,
 }
 
+/// How the generator was last set up.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GeneratorPrefs {
+    /// "random", "passphrase" or "pin".
+    pub mode: String,
+    pub password: lockwell_core::generator::PasswordOptions,
+    pub passphrase: lockwell_core::generator::PassphraseOptions,
+    pub pin_length: usize,
+}
+
+impl Default for GeneratorPrefs {
+    fn default() -> Self {
+        GeneratorPrefs { mode: "random".into(), password: Default::default(), passphrase: Default::default(), pin_length: 6 }
+    }
+}
+
+impl GeneratorPrefs {
+    /// A new secret made the way these settings say (a PIN mode gives a full password:
+    /// a sign-up form wants a password, not a PIN).
+    pub fn generate(&self, allow_pin: bool) -> zeroize::Zeroizing<String> {
+        use lockwell_core::generator;
+        match self.mode.as_str() {
+            "passphrase" => generator::generate_passphrase(&self.passphrase),
+            "pin" if allow_pin => generator::generate_pin(self.pin_length),
+            _ => generator::generate_password(&self.password),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -127,6 +166,15 @@ pub struct Settings {
     pub site_icons: bool,
     /// Look for a new version on GitHub when Lockwell starts.
     pub auto_update: bool,
+    /// The folder the vault lives in, when not this computer's Lockwell folder
+    /// (for example a OneDrive folder, to use the vault on several computers).
+    pub vault_folder: String,
+    /// Ctrl+Shift+Space opens Quick Access.
+    pub quick_access: bool,
+    /// Keep Lockwell's windows out of screenshots, screen sharing and recordings.
+    pub hide_from_capture: bool,
+    /// The generator's last settings (also used for passwords suggested in the browser).
+    pub generator: GeneratorPrefs,
     pub paired_browsers: Vec<PairedBrowser>,
 }
 
@@ -142,6 +190,10 @@ impl Default for Settings {
             breach_check: false,
             site_icons: true,
             auto_update: true,
+            generator: GeneratorPrefs::default(),
+            hide_from_capture: true,
+            quick_access: true,
+            vault_folder: String::new(),
             paired_browsers: Vec::new(),
         }
     }
@@ -207,7 +259,7 @@ mod tests {
     fn atomic_save_keeps_five_backups() {
         let dir = temp_dir();
         for i in 0..8u8 {
-            save_vault(&dir, &[i; 4]).unwrap();
+            save_vault(&vault_path(&dir), &dir, &[i; 4]).unwrap();
         }
         assert_eq!(fs::read(vault_path(&dir)).unwrap(), vec![7u8; 4]);
         let backups = list_backups(&dir);

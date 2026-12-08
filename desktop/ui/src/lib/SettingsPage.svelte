@@ -8,7 +8,7 @@
   import Icon from "./Icon.svelte";
   import StrengthMeter from "./StrengthMeter.svelte";
 
-  let { settings, vaults, location, demo, onSettings, onChanged, onRefresh }: {
+  let { settings, vaults, location, demo, onSettings, onChanged, onRefresh, onLocked }: {
     settings: Settings;
     vaults: VaultMeta[];
     location: string;
@@ -16,6 +16,7 @@
     onSettings: (s: Settings) => Promise<void>;
     onChanged: () => Promise<void>;
     onRefresh: () => Promise<void>;
+    onLocked?: () => void;
   } = $props();
 
   // ---- Windows Hello
@@ -68,6 +69,38 @@
   }
 
   let kdf = $state<{ memory_kib: number; iterations: number; parallelism: number } | null>(null);
+
+  // Vault location (a OneDrive folder to use the vault on several computers).
+  let loc = $state<{ folder: string; default_folder: string; custom: boolean } | null>(null);
+  let locBusy = $state(false);
+  let locError = $state("");
+  let existsIn = $state<string | null>(null);
+  onMount(async () => (loc = await api.vaultLocation().catch(() => null)));
+  async function relocate(folder: string | null, useExisting = false) {
+    locBusy = true;
+    locError = "";
+    try {
+      const r = await api.moveVault(folder, useExisting);
+      existsIn = null;
+      if (r.switched) {
+        toast("Switched to the vault in that folder. Unlock it with its master password.", "ok");
+        onLocked?.();
+        return;
+      }
+      loc = await api.vaultLocation();
+      toast(folder ? "Vault moved. Changes now sync through that folder." : "Vault moved back to this computer.", "ok");
+    } catch (e) {
+      const m = errText(e);
+      if (m === "EXISTS") existsIn = folder;
+      else locError = m;
+    } finally {
+      locBusy = false;
+    }
+  }
+  async function chooseFolder() {
+    const folder = await open({ directory: true, multiple: false, title: "Choose a folder for your vault, for example in OneDrive" });
+    if (typeof folder === "string") relocate(folder);
+  }
   onMount(async () => (kdf = await api.kdfInfo().catch(() => null)));
 
   async function update(patch: Partial<Settings>) {
@@ -297,6 +330,10 @@
         {#each clipChoices as s}<option value={s}>After {s} seconds</option>{/each}
       </select>
     </div>
+    <label class="row">
+      <div><strong>Hide from screenshots and screen sharing</strong><div class="muted">Lockwell's windows show up blank in screenshots, recordings and shared screens.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.hide_from_capture} onchange={(e) => update({ hide_from_capture: e.currentTarget.checked })} /><span></span></span>
+    </label>
   </section>
 
   <section class="card">
@@ -325,7 +362,7 @@
       <div class="end"><button class="btn primary" disabled={pwBusy || !cur || !next}>{pwBusy ? "Changing…" : "Change master password"}</button></div>
     </form>
     {#if kdf}
-      <p class="faint small">Key derivation: Argon2id · {Math.round(kdf.memory_kib / 1024)} MiB memory · {kdf.iterations} passes · {kdf.parallelism} lanes. Changing it also replaces the vault key and removes old automatic backups.</p>
+      <p class="faint small">Your items are encrypted with XChaCha20-Poly1305 under a random 256-bit vault key. That key is protected by your master password through Argon2id ({Math.round(kdf.memory_kib / 1024)} MiB memory · {kdf.iterations} passes · {kdf.parallelism} lanes), which makes every guess slow and memory-hungry. Changing the password also replaces the vault key and removes old automatic backups.</p>
     {/if}
   </section>
 
@@ -348,6 +385,35 @@
         {/if}
       </div>
     {/each}
+  </section>
+
+  <section class="card">
+    <h2>Vault location &amp; sync</h2>
+    {#if loc}
+      <div class="row">
+        <div>
+          <strong>{loc.custom ? "In your chosen folder" : "On this computer"}</strong>
+          <div class="muted mono small-path">{loc.folder}</div>
+        </div>
+        {#if loc.custom}
+          <button class="btn" onclick={() => relocate(null)} disabled={locBusy || demo}>Move back to this computer</button>
+        {/if}
+        <button class="btn {loc.custom ? '' : 'primary'}" onclick={chooseFolder} disabled={locBusy || demo}><Icon name="move" size={15} /> {loc.custom ? "Change folder…" : "Move to a folder…"}</button>
+      </div>
+      <p class="muted small-note">
+        To use your vault on several computers, move it into your <strong>OneDrive</strong> folder (for example <span class="mono">OneDrive\Lockwell</span>). OneDrive syncs the encrypted file; Lockwell merges changes from your other computers every few seconds, item by item. On each other computer, install Lockwell and choose the same folder here. Your master password never leaves your computers, and OneDrive only ever sees the encrypted file.
+      </p>
+      {#if existsIn}
+        <div class="warn-box">
+          <p><strong>That folder already has a different Lockwell vault.</strong> Use it instead of this computer's vault? You'll unlock it with its own master password. This computer's vault stays where it is, and you can move its items over with an encrypted backup.</p>
+          <div class="btns">
+            <button class="btn" onclick={() => (existsIn = null)}>Cancel</button>
+            <button class="btn primary" onclick={() => relocate(existsIn, true)} disabled={locBusy}>Use the vault in that folder</button>
+          </div>
+        </div>
+      {/if}
+      {#if locError}<div class="error">{locError}</div>{/if}
+    {/if}
   </section>
 
   <section class="card">
@@ -399,6 +465,10 @@
 
   <section class="card">
     <h2>Keyboard</h2>
+    <label class="row">
+      <div><strong>Quick Access with Ctrl+Shift+Space</strong><div class="muted">From any app, opens a small search box to find an item and copy its password, username or one-time code.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.quick_access} onchange={(e) => update({ quick_access: e.currentTarget.checked })} /><span></span></span>
+    </label>
     <div class="keys">
       <span><kbd>Ctrl F</kbd> Search</span>
       <span><kbd>Ctrl N</kbd> New item</span>
@@ -485,6 +555,31 @@
 {/if}
 
 <style>
+  .small-path {
+    font-size: 12px;
+    word-break: break-all;
+    margin-top: 2px;
+  }
+  .small-note {
+    font-size: 12.5px;
+    margin: 10px 0 0;
+  }
+  .warn-box {
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: var(--radius);
+    background: var(--amber-100);
+    border: 1px solid color-mix(in srgb, var(--amber) 40%, transparent);
+    font-size: 13px;
+  }
+  .warn-box p {
+    margin: 0 0 10px;
+  }
+  .warn-box .btns {
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+  }
   .settings {
     padding: 28px 36px 44px;
     max-width: 820px;

@@ -9,14 +9,16 @@ exactly what its vault file looks like, and what it does **not** protect against
 
 | Threat | How |
 |---|---|
-| Someone gets a copy of the vault file or a backup (stolen laptop, cloud-synced folder, old disk) | Everything secret is encrypted with XChaCha20-Poly1305 under a random 256-bit key. That key is only stored wrapped by a key derived from the master password with Argon2id (64 MiB, 3 passes, 4 lanes). Guessing must pay the Argon2id cost per try. |
+| Someone gets a copy of the vault file or a backup (stolen laptop, cloud-synced folder, old disk) | Everything secret is encrypted with XChaCha20-Poly1305 under a random 256-bit key. That key is only stored wrapped by a key derived from the master password with Argon2id (256 MiB, 3 passes, 4 lanes). Guessing must pay the Argon2id cost per try. |
 | Someone edits the vault file (flips bytes, swaps, removes or replays items, lowers the KDF cost, changes the header) | The header is authenticated as associated data of both the wrapped key and the manifest; every item is authenticated and bound to its vault and item id; the manifest lists every item with its nonce. Any change fails with a clear "integrity check" or "didn't unlock" error and nothing is decrypted. KDF parameters below a floor (8 MiB / 1 pass / 1 lane) are refused before deriving. |
 | A crash or power cut while saving | The new file is written to a temporary file, flushed, then renamed over the old one. The previous 5 versions are kept in `backups\`. |
 | Secrets left on the clipboard | Copies are cleared after 30 s (configurable 5–600 s) if nothing else was copied since, and are marked so Windows keeps them out of clipboard history, cloud clipboard and clipboard monitors. |
+| Someone guessing master passwords in the app | After 3 wrong passwords in a row, each further try waits longer (5 s, 10 s, 20 s … up to 5 minutes), and the count survives a restart. This only slows guessing *through Lockwell*; against a copy of the file, the Argon2id cost is the protection. |
+| Screenshots, screen recording and screen sharing | Lockwell's windows are excluded from capture (`WDA_EXCLUDEFROMCAPTURE`), so they appear blank. On by default; Settings → Privacy. It can't stop a camera pointed at the screen. |
 | Walking away from an unlocked computer | Auto-lock after 5 idle minutes (system-wide idle time), when Windows locks or goes to sleep, and optionally when the window is minimised. Locking drops every key and decrypted item. |
-| Leaks through logs, telemetry or the network | No telemetry, analytics or crash reporting. Lockwell makes three kinds of network request, each with its own switch in Settings: the opt-in breach check (section 8), which sends 5 hex characters of a SHA-1 hash per password and nothing else; website icons (section 9), fetched from each login's own website; and update checks against GitHub (section 10). The window's content-security policy only allows talking to Lockwell itself. Nothing decrypted is logged or written to disk. |
+| Leaks through logs, telemetry or the network | No telemetry, analytics or crash reporting. Lockwell makes three kinds of network request (all https), each with its own switch in Settings: the opt-in breach check (section 9), which sends 5 hex characters of a SHA-1 hash per password and nothing else; website icons (section 10), fetched from each login's own website; and update checks against GitHub (section 11). The window's content-security policy only allows talking to Lockwell itself. Nothing decrypted is logged or written to disk. |
 | An old password still opening the vault after it's changed | Changing the master password replaces the vault key, re-encrypts every item, deletes the automatic backups (which are locked with the old password) and turns Windows Hello unlock off. |
-| Other websites, programs or browsers asking for logins | The browser bridge (section 7) only answers Lockwell's own extension, through a pipe only your Windows user can open, after you've approved that browser with a 6-digit code. It only returns logins saved for the page's site, never an https login to an http page, and nothing while Lockwell is locked. |
+| Other websites, programs or browsers asking for logins | The browser bridge (section 8) only answers Lockwell's own extension, through a pipe only your Windows user can open, after you've approved that browser with a 6-digit code. It only returns logins saved for the page's site, never an https login to an http page, and nothing while Lockwell is locked. |
 | The user interface asking for more than it needs | The window never receives keys. Item lists and details carry only non-secret fields; a password, card number, PIN or one-time-code secret is sent only when the person presses *Reveal*, one field at a time, and hidden again after 30 s. Copying is done in Rust, so a copied secret never passes through the window at all. Editing an item leaves untouched secrets in Rust ("keep" markers). |
 
 **Not protected against** (see section 6): malware or another person already running code as
@@ -62,6 +64,10 @@ master password ──Argon2id(salt, m, t, p)──► key-encryption key (KEK, 
   and the wrapped key are stored (`quick-unlock.json`); the signature, and so the key, only exists
   while Windows Hello has just confirmed your face, fingerprint or PIN. RSA PKCS#1 v1.5 signatures
   are deterministic, so the same challenge gives the same key.
+* **Raising the KDF cost on unlock.** Lockwell 1.3 raised the default from 64 MiB to 256 MiB. When
+  an older vault is unlocked, it is re-wrapped with a new salt and the higher parameters
+  (`strengthen_kdf`). Only the wrapping changes; the vault key and items stay the same, so this
+  is quick and needs no re-encryption. Parameters are never lowered.
 * **Every save** re-seals every item and the manifest with fresh random nonces.
 * **KDF parameters live in the header**, so they can be raised later without a format change.
   Accepted range: memory 8 MiB–1 GiB, passes 1–16, lanes 1–8. The header is only authenticated
@@ -184,7 +190,32 @@ locked, no fill for the wrong site, save-or-update with history.
 * **Not independently audited.** See [SECURITY-REVIEW.md](SECURITY-REVIEW.md) for the tests that
   have been run, and how to repeat them.
 
-## 7. Browser bridge
+## 7. Sync, attachments and Quick Access
+
+* **Vault folder.** Settings → Vault location & sync can move `vault.lockwell` (and its
+  attachments) to any folder, typically one synced by OneDrive. Backups and settings stay in
+  `%APPDATA%\Lockwell`. The sync service only ever sees encrypted files.
+* **Merging.** While unlocked, Lockwell checks the file's size and time every 3 seconds, and
+  always before saving. If another PC changed it, the two copies are merged item by item against
+  the last version both had seen (kept in memory as SHA-256 hashes, never on disk): changes on each
+  side are kept; when both changed the same item, the newer one wins and the other's password goes
+  into its history; an item deleted on one side but edited on the other is kept. OneDrive conflict
+  copies (`vault-<PC>.lockwell`) are merged the same way and renamed to `.merged`.
+* **A vault from someone else is refused.** A file with a different vault UUID is never merged. If
+  the master password was changed on another PC, this PC's key no longer opens the file, so
+  Lockwell locks and asks for the new password.
+* **Attachments** are stored as `attachments/<id>.lwa` next to the vault, at most 25 MB each,
+  sealed with XChaCha20-Poly1305 under the vault key (associated data `lockwell/attachment/v1`, the
+  vault UUID, item id and attachment id), so a file can't be swapped between items or vaults. Their
+  names and sizes are stored in the encrypted item. A file no item refers to is deleted after 7
+  days (the delay lets another PC's sync catch up). Ids are checked before they become paths.
+  Backups do not include attachments.
+* **Quick Access** (Ctrl+Shift+Space) opens a small window that searches the same non-secret
+  fields as the item list (title, username, websites, tags). Like the main window it never
+  receives secrets: copying a password or one-time code happens in Rust. It lists nothing while
+  Lockwell is locked. The shortcut can be turned off in Settings.
+
+## 8. Browser bridge
 
 ```
 extension (service worker) ──native messaging──► lockwell-host.exe ──named pipe──► Lockwell
@@ -206,14 +237,16 @@ extension (service worker) ──native messaging──► lockwell-host.exe ─
 * **What the extension can ask for:** status; logins matching the page (title, username, whether
   it has a one-time code — no passwords); the username, password and current one-time code of *one*
   matching login; to save or update a login it saw submitted (you click *Save* on the page first);
-  and a generated password. The page's site is taken from the browser, never from the page.
+  a generated password (using your generator settings); and the cards and identities in the
+  vault, listed with title, cardholder or name and a card's last four digits only, until you pick
+  one. A card is only handed out for an https page. The page's site is taken from the browser, never from the page.
 * **Matching** uses the Public Suffix List: same host, or same registrable domain
   (`login.example.co.uk` ↔ `www.example.co.uk`), never across different registrants of a shared
   suffix (`a.github.io` ↔ `b.github.io`), never https → http, and a saved port must match.
 * **In the page**, everything Lockwell draws lives in a closed shadow root, and passwords for a
   pending save offer are kept in `chrome.storage.session` (memory only) for 90 seconds.
 
-## 8. Breach check
+## 9. Breach check
 
 Off by default. When turned on in Settings and run from the Health page, Lockwell computes the
 SHA-1 of each login and API-credential password, sends the first 5 hex characters to
@@ -221,7 +254,7 @@ SHA-1 of each login and API-credential password, sends the first 5 hex character
 remaining 35 characters locally. Passwords that share a prefix share a request. Nothing else is
 sent, and the results are not stored.
 
-## 9. Website icons
+## 10. Website icons
 
 * On by default (Settings → Privacy → Website icons). Each login's own website is asked for its
   icon over https: first its home page, for the icons it links to, then `/favicon.ico`. No
@@ -238,7 +271,7 @@ sent, and the results are not stored.
   it is rebuilt. Icons are fetched again after 30 days, and sites without one are asked again
   after 7. Turning the switch off deletes the cache.
 
-## 10. Updates
+## 11. Updates
 
 * Lockwell checks `https://github.com/MrBlizo/lockwell/releases/latest/download/latest.json`
   a few seconds after it starts (Settings → Updates → Check for updates automatically), or when you

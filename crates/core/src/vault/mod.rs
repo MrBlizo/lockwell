@@ -17,6 +17,7 @@
 
 pub mod crypto;
 pub mod model;
+pub mod sync;
 
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
@@ -49,6 +50,9 @@ pub enum VaultError {
     Locked,
     NotFound(String),
     Invalid(String),
+    /// Another copy of this vault is locked with a different vault key (its
+    /// master password was changed on another device).
+    KeyChanged,
 }
 
 impl fmt::Display for VaultError {
@@ -66,6 +70,7 @@ impl fmt::Display for VaultError {
             VaultError::Locked => write!(f, "Lockwell is locked."),
             VaultError::NotFound(what) => write!(f, "{what} was not found."),
             VaultError::Invalid(what) => write!(f, "{what}"),
+            VaultError::KeyChanged => write!(f, "The master password of this vault was changed on another device. Unlock it again with the new password."),
         }
     }
 }
@@ -228,6 +233,10 @@ pub struct Vault {
 }
 
 impl Vault {
+    fn vault_key_clone(&self) -> SecretKey {
+        secrecy::SecretBox::new(Box::new(*self.vault_key.expose_secret()))
+    }
+
     /// Create a new, empty vault protected by `password`.
     pub fn create(password: &[u8], params: KdfParams, vault_names: &[&str]) -> Result<Vault, VaultError> {
         params.validate()?;
@@ -345,15 +354,41 @@ impl Vault {
     /// backup, a synced copy) still opens with the *old* password and hands out
     /// the vault key, which would keep decrypting the current file for ever.
     /// Callers must save right after this and discard older copies they keep.
-    pub fn change_password(&mut self, old: &[u8], new: &[u8], params: Option<KdfParams>) -> Result<(), VaultError> {
-        // Check the old password against the current header first.
+    /// Check `password` against the current header (constant-time on the key).
+    fn verify_password(&self, password: &[u8]) -> Result<(), VaultError> {
         let salt = B64.decode(&self.header.kdf.salt).map_err(|_| VaultError::Corrupt("bad salt".into()))?;
-        let old_kek = crypto::derive_key(old, &salt, &self.header.kdf.params)?;
+        let kek = crypto::derive_key(password, &salt, &self.header.kdf.params)?;
         let hb = header_bytes(&self.header)?;
-        let check = crypto::unwrap_key(&old_kek, &self.wrapped_key, &aad("lockwell/key/v1", &[&hb]))?;
+        let check = crypto::unwrap_key(&kek, &self.wrapped_key, &aad("lockwell/key/v1", &[&hb]))?;
         if !bool::from(subtle::ConstantTimeEq::ct_eq(&check.expose_secret()[..], &self.vault_key.expose_secret()[..])) {
             return Err(VaultError::WrongPasswordOrTamperedHeader);
         }
+        Ok(())
+    }
+
+    /// Protect the vault key with costlier key-derivation settings, keeping the
+    /// same password and vault key (so items, Windows Hello and backups keep
+    /// working). Returns `false` when the vault already uses at least `params`.
+    pub fn strengthen_kdf(&mut self, password: &[u8], params: KdfParams) -> Result<bool, VaultError> {
+        let target = self.header.kdf.params.max_with(params);
+        if target == self.header.kdf.params {
+            return Ok(false);
+        }
+        target.validate()?;
+        self.verify_password(password)?;
+        let new_salt = crypto::random_bytes::<SALT_LEN>();
+        let mut header = self.header.clone();
+        header.kdf = KdfHeader { algorithm: "argon2id".into(), params: target, salt: B64.encode(new_salt) };
+        let kek = crypto::derive_key(password, &new_salt, &target)?;
+        let hb = header_bytes(&header)?;
+        self.wrapped_key = crypto::wrap_key(&kek, &self.vault_key, &aad("lockwell/key/v1", &[&hb]))?;
+        self.header = header;
+        Ok(true)
+    }
+
+    pub fn change_password(&mut self, old: &[u8], new: &[u8], params: Option<KdfParams>) -> Result<(), VaultError> {
+        // Check the old password against the current header first.
+        self.verify_password(old)?;
         let params = params.unwrap_or(self.header.kdf.params);
         params.validate()?;
         let new_salt = crypto::random_bytes::<SALT_LEN>();
@@ -400,6 +435,33 @@ impl Vault {
         out.extend_from_slice(&sealed.nonce);
         out.extend_from_slice(&sealed.ciphertext);
         Ok(out)
+    }
+
+    /// Encrypt an attachment's contents under the vault key, bound to the vault,
+    /// the item and the attachment, so a file can't be swapped onto another item.
+    /// The result is the nonce followed by the ciphertext.
+    pub fn seal_attachment(&self, item_id: &str, attachment_id: &str, data: &[u8]) -> Result<Vec<u8>, VaultError> {
+        let sealed = crypto::seal(&self.vault_key, data, &attachment_aad(&self.header.vault_uuid, item_id, attachment_id))?;
+        let mut out = Vec::with_capacity(NONCE_LEN + sealed.ciphertext.len());
+        out.extend_from_slice(&sealed.nonce);
+        out.extend_from_slice(&sealed.ciphertext);
+        Ok(out)
+    }
+
+    pub fn open_attachment(&self, item_id: &str, attachment_id: &str, bytes: &[u8]) -> Result<Zeroizing<Vec<u8>>, VaultError> {
+        if bytes.len() < NONCE_LEN {
+            return Err(VaultError::Tampered("attachment".into()));
+        }
+        let mut nonce = [0u8; NONCE_LEN];
+        nonce.copy_from_slice(&bytes[..NONCE_LEN]);
+        let sealed = Sealed { nonce, ciphertext: bytes[NONCE_LEN..].to_vec() };
+        crypto::open(&self.vault_key, &sealed, &attachment_aad(&self.header.vault_uuid, item_id, attachment_id))
+            .map_err(|_| VaultError::Tampered("attachment".into()))
+    }
+
+    /// Every attachment id any item (trash included) still uses.
+    pub fn attachment_ids(&self) -> std::collections::HashSet<String> {
+        self.items.iter().flat_map(|i| i.attachments.iter().map(|a| a.id.clone())).collect()
     }
 
     /// Decrypt what [`Vault::seal_side_data`] made. `None` when it was made for
@@ -551,6 +613,10 @@ impl Vault {
         }
         added
     }
+}
+
+fn attachment_aad(vault_uuid: &str, item_id: &str, attachment_id: &str) -> Vec<u8> {
+    aad("lockwell/attachment/v1", &[vault_uuid.as_bytes(), item_id.as_bytes(), attachment_id.as_bytes()])
 }
 
 fn side_data_aad(vault_uuid: &str, purpose: &str) -> Vec<u8> {

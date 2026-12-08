@@ -6,6 +6,7 @@
   import ItemIcon from "./ItemIcon.svelte";
   import Secret from "./Secret.svelte";
   import TotpRing from "./TotpRing.svelte";
+  import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
 
   let { id, vaults, onEdit, onChanged, onRemoved, onSelect }: {
     id: string;
@@ -24,6 +25,44 @@
   let confirm = $state<"trash" | "forever" | null>(null);
   let moveMenu = $state(false);
   let showHistory = $state(false);
+  let attBusy = $state(false);
+  let deletingAtt = $state<string | null>(null);
+
+  const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+  async function attach() {
+    const path = await openDialog({ multiple: false, directory: false, title: "Attach a file (it's stored encrypted)" });
+    if (typeof path !== "string" || !item) return;
+    attBusy = true;
+    try {
+      item.attachments = await api.attachmentAdd(item.id, path);
+      toast("File attached", "ok");
+      onChanged();
+    } catch (e) {
+      toast(errText(e), "error");
+    } finally {
+      attBusy = false;
+    }
+  }
+  async function saveAttachment(a: { id: string; name: string }) {
+    const dest = await saveDialog({ defaultPath: a.name, title: "Save the attachment (decrypted) as" });
+    if (!dest || !item) return;
+    try {
+      await api.attachmentSave(item.id, a.id, dest);
+      toast("Saved", "ok");
+    } catch (e) {
+      toast(errText(e), "error");
+    }
+  }
+  async function removeAttachment(attId: string) {
+    if (!item) return;
+    try {
+      item.attachments = await api.attachmentDelete(item.id, attId);
+      deletingAtt = null;
+      onChanged();
+    } catch (e) {
+      toast(errText(e), "error");
+    }
+  }
 
   async function reload() {
     try {
@@ -228,6 +267,36 @@
               <button class="icon-btn" title="Copy" onclick={() => copy(f)}><Icon name="copy" /></button>
             </div>
           </div>
+        {/each}
+      </section>
+    {/if}
+
+    {#if item.attachments.length || !item.trashed}
+      <section class="card block atts">
+        <div class="atts-head">
+          <Icon name="paperclip" size={16} />
+          <span>Attachments</span>
+          {#if !item.trashed}
+            <button class="btn small" onclick={attach} disabled={attBusy}><Icon name="plus" size={14} /> {attBusy ? "Encrypting…" : "Add file"}</button>
+          {/if}
+        </div>
+        {#each item.attachments as a (a.id)}
+          <div class="arow">
+            <Icon name="file" size={18} />
+            <div class="aname">
+              <div class="t">{a.name}</div>
+              <div class="faint small">{size(a.size)} · added {formatDate(a.added)}</div>
+            </div>
+            {#if deletingAtt === a.id}
+              <button class="btn small" onclick={() => (deletingAtt = null)}>Keep</button>
+              <button class="btn small danger" onclick={() => removeAttachment(a.id)}>Delete file</button>
+            {:else}
+              <button class="icon-btn" title="Save a copy…" onclick={() => saveAttachment(a)}><Icon name="download" /></button>
+              <button class="icon-btn" title="Delete" onclick={() => (deletingAtt = a.id)}><Icon name="trash" /></button>
+            {/if}
+          </div>
+        {:else}
+          <p class="faint small none">Files you attach (recovery codes, scans of documents) are encrypted with your vault, up to 25 MB each.</p>
         {/each}
       </section>
     {/if}
@@ -455,6 +524,40 @@
   .notes {
     margin: 0;
     white-space: pre-wrap;
+  }
+  .atts-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    font-weight: 600;
+  }
+  .atts-head span {
+    flex: 1;
+  }
+  .arow {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--border);
+  }
+  .arow :global(svg) {
+    color: var(--text-2);
+  }
+  .aname {
+    flex: 1;
+    min-width: 0;
+  }
+  .aname .t {
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .none {
+    margin: 0;
+    padding: 0 16px 12px;
   }
   .history-toggle {
     width: 100%;

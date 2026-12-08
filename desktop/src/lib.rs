@@ -5,9 +5,13 @@
 
 pub mod bridge;
 pub mod browsers;
+pub mod attachments;
 pub mod commands;
+pub mod guard;
 pub mod hello;
 pub mod icons;
+pub mod net;
+pub mod quick;
 pub mod platform;
 pub mod store;
 pub mod updates;
@@ -119,6 +123,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(quick::plugin())
         .manage(updates::PendingUpdate::default())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
@@ -158,6 +163,7 @@ pub fn run() {
             commands::open_url,
             commands::generate_password,
             commands::generate_passphrase,
+            commands::generate_pin,
             commands::health_report,
             commands::breach_check,
             commands::import_csv,
@@ -172,13 +178,23 @@ pub fn run() {
             commands::browser_revoke,
             commands::pair_decide,
             commands::pending_pairs,
+            commands::vault_location,
+            commands::move_vault,
+            commands::reset_vault_location,
             commands::site_icons_cached,
             commands::site_icons_fetch,
+            attachments::attachment_add,
+            attachments::attachment_save,
+            attachments::attachment_delete,
+            quick::quick_hide,
+            quick::quick_open_main,
+            quick::quick_copy,
             updates::update_status,
             updates::update_check,
             updates::update_install,
         ])
         .setup(move |app| {
+            let hide_from_capture = !demo && app.state::<AppState>().settings().hide_from_capture;
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Lockwell")
                 .inner_size(1240.0, 800.0)
@@ -190,7 +206,9 @@ pub fn run() {
                 .transparent(true)
                 .shadow(true)
                 // Nothing from the window (cache, storage) is kept on disk.
-                .incognito(true);
+                .incognito(true)
+                // Blank in screenshots, screen sharing and recordings (Settings).
+                .content_protected(hide_from_capture);
             // Automated checks open the window behind others without taking focus.
             let background = demo || std::env::var_os("LOCKWELL_TEST_BACKGROUND").is_some();
             if background {
@@ -242,6 +260,10 @@ pub fn run() {
                     }
                 });
                 start_bridge(handle.clone());
+                start_sync(handle.clone());
+                if handle.state::<AppState>().settings().quick_access {
+                    let _ = quick::set_enabled(&handle, true);
+                }
                 // Look for a new version on GitHub, a few seconds after start.
                 if updates::enabled() && handle.state::<AppState>().settings().auto_update {
                     let h5 = handle.clone();
@@ -295,4 +317,30 @@ pub fn run() {
 
 async fn tokio_sleep(d: Duration) {
     let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(d)).await;
+}
+
+/// Show or hide all of Lockwell's windows in screenshots and screen sharing.
+pub fn apply_capture_protection(app: &AppHandle, hide: bool) {
+    for w in app.webview_windows().values() {
+        let _ = w.set_content_protected(hide);
+    }
+}
+
+/// Every few seconds while unlocked, pick up changes another computer made to
+/// the vault file (a vault in a OneDrive folder) and merge them in.
+fn start_sync(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("lockwell-sync".into())
+        .spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let st = app.state::<AppState>();
+            match st.sync_now() {
+                commands::SyncOutcome::Changed => {
+                    let _ = tauri::Emitter::emit(&app, "vault-changed", ());
+                }
+                commands::SyncOutcome::KeyChanged => commands::lock_and_notify(&app, "changed-elsewhere"),
+                commands::SyncOutcome::Nothing => {}
+            }
+        })
+        .expect("start the sync thread");
 }

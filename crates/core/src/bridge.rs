@@ -58,10 +58,37 @@ pub enum Request {
     Fill { origin: String, item_id: String },
     /// Save (or update) a login the person just used on a page.
     Save { origin: String, username: String, password: String },
-    /// A new random password.
+    /// A new random password (copied to the clipboard by Lockwell).
     Generate,
+    /// A new password to fill into a sign-up form on `origin` (made with the
+    /// generator's saved settings; not copied anywhere).
+    Suggest { origin: String },
+    /// Credit cards (titles and last digits only).
+    ListCards,
+    /// One card's details, for a payment form on an https page.
+    FillCard { origin: String, item_id: String },
+    /// Identities (titles and names only), for address forms.
+    ListIdentities,
+    /// One identity's details, for a form on `origin`.
+    FillIdentity { origin: String, item_id: String },
     /// Start Lockwell if it isn't running (handled by the host itself).
     Launch,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CardItem {
+    pub id: String,
+    pub title: String,
+    /// The last four digits.
+    pub last4: String,
+    pub cardholder: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct IdentityItem {
+    pub id: String,
+    pub title: String,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -93,6 +120,20 @@ pub enum Response {
     Credentials { username: String, password: String, totp: Option<String> },
     Saved { id: String, updated: bool },
     Generated { password: String },
+    Cards { items: Vec<CardItem> },
+    Card { cardholder: String, number: String, exp_month: String, exp_year: String, cvv: String },
+    Identities { items: Vec<IdentityItem> },
+    Identity {
+        first_name: String,
+        last_name: String,
+        email: String,
+        phone: String,
+        street: String,
+        city: String,
+        region: String,
+        postal_code: String,
+        country: String,
+    },
     /// The host started Lockwell.
     Launched,
     Error { code: ErrorCode, message: String },
@@ -226,5 +267,40 @@ mod tests {
         use base64::Engine;
         assert!(decode_key(&base64::engine::general_purpose::STANDARD.encode([1u8; 32])).is_some());
         assert!(decode_key(&base64::engine::general_purpose::STANDARD.encode([1u8; 31])).is_none());
+    }
+}
+
+/// Month and four-digit year from a card expiry as people type it
+/// ("2028-07", "07/28", "7/2028", "07-2028", "0728").
+pub fn split_expiry(value: &str) -> (String, String) {
+    let digits: Vec<String> = value.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(String::from).collect();
+    let (m, y) = match digits.as_slice() {
+        [a, b] if a.len() == 4 => (b.clone(), a.clone()),
+        [a, b] => (a.clone(), b.clone()),
+        [one] if one.len() == 4 => (one[..2].to_string(), one[2..].to_string()),
+        [one] if one.len() == 6 => (one[..2].to_string(), one[2..].to_string()),
+        _ => return (String::new(), String::new()),
+    };
+    let month: u32 = m.parse().unwrap_or(0);
+    if !(1..=12).contains(&month) {
+        return (String::new(), String::new());
+    }
+    let year = match y.len() {
+        2 => format!("20{y}"),
+        4 => y,
+        _ => return (format!("{month:02}"), String::new()),
+    };
+    (format!("{month:02}"), year)
+}
+
+#[cfg(test)]
+mod expiry_tests {
+    use super::split_expiry;
+
+    #[test]
+    fn expiry_formats() {
+        for (input, m, y) in [("2028-07", "07", "2028"), ("07/28", "07", "2028"), ("7/2028", "07", "2028"), ("07-2028", "07", "2028"), ("0728", "07", "2028"), ("13/28", "", ""), ("", "", "")] {
+            assert_eq!(split_expiry(input), (m.to_string(), y.to_string()), "{input}");
+        }
     }
 }

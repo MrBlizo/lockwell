@@ -22,6 +22,10 @@ export interface Settings {
   breach_check: boolean;
   site_icons: boolean;
   auto_update: boolean;
+  generator: GeneratorPrefs;
+  hide_from_capture: boolean;
+  vault_folder: string;
+  quick_access: boolean;
   paired_browsers: PairedBrowser[];
 }
 
@@ -32,7 +36,7 @@ export interface UpdateInfo {
 }
 
 export interface Status {
-  state: "setup" | "locked" | "unlocked";
+  state: "setup" | "locked" | "unlocked" | "missing";
   demo: boolean;
   settings: Settings;
   location: string;
@@ -85,6 +89,14 @@ export interface ItemView {
   trashed: number;
   history: { index: number; replaced: number }[];
   icon_host: string | null;
+  attachments: AttachmentView[];
+}
+
+export interface AttachmentView {
+  id: string;
+  name: string;
+  size: number;
+  added: number;
 }
 
 export interface FieldInput {
@@ -121,6 +133,11 @@ export interface PasswordOptions {
   digits: boolean;
   symbols: boolean;
   exclude_lookalikes: boolean;
+  min_digits: number;
+  min_symbols: number;
+  symbol_set: string;
+  exclude: string;
+  start_with_letter: boolean;
 }
 
 export interface PassphraseOptions {
@@ -128,6 +145,14 @@ export interface PassphraseOptions {
   separator: string;
   capitalize: boolean;
   include_number: boolean;
+  include_symbol: boolean;
+}
+
+export interface GeneratorPrefs {
+  mode: "random" | "passphrase" | "pin";
+  password: PasswordOptions;
+  passphrase: PassphraseOptions;
+  pin_length: number;
 }
 
 export interface HealthEntry {
@@ -214,11 +239,18 @@ export const api = {
 
   generatePassword: (options: PasswordOptions) => invoke<string>("generate_password", { options }),
   generatePassphrase: (options: PassphraseOptions) => invoke<string>("generate_passphrase", { options }),
+  generatePin: (length: number) => invoke<string>("generate_pin", { length }),
   health: () => invoke<HealthReport>("health_report"),
   breachCheck: () => invoke<BreachReport>("breach_check"),
   updateStatus: () => invoke<{ version: string; enabled: boolean }>("update_status"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
   updateInstall: () => invoke<void>("update_install"),
+  vaultLocation: () => invoke<{ folder: string; default_folder: string; custom: boolean }>("vault_location"),
+  moveVault: (folder: string | null, useExisting = false) => invoke<{ switched: boolean }>("move_vault", { folder, useExisting }),
+  resetVaultLocation: () => invoke<void>("reset_vault_location"),
+  attachmentAdd: (itemId: string, path: string) => invoke<AttachmentView[]>("attachment_add", { itemId, path }),
+  attachmentSave: (itemId: string, attachmentId: string, dest: string) => invoke<void>("attachment_save", { itemId, attachmentId, dest }),
+  attachmentDelete: (itemId: string, attachmentId: string) => invoke<AttachmentView[]>("attachment_delete", { itemId, attachmentId }),
   siteIconsCached: (hosts: string[]) => invoke<Record<string, string>>("site_icons_cached", { hosts }),
   siteIconsFetch: (hosts: string[]) => invoke<Record<string, string>>("site_icons_fetch", { hosts }),
 
