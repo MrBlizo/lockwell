@@ -14,7 +14,7 @@ exactly what its vault file looks like, and what it does **not** protect against
 | A crash or power cut while saving | The new file is written to a temporary file, flushed, then renamed over the old one. The previous 5 versions are kept in `backups\`. |
 | Secrets left on the clipboard | Copies are cleared after 30 s (configurable 5–600 s) if nothing else was copied since, and are marked so Windows keeps them out of clipboard history, cloud clipboard and clipboard monitors. |
 | Walking away from an unlocked computer | Auto-lock after 5 idle minutes (system-wide idle time), when Windows locks or goes to sleep, and optionally when the window is minimised. Locking drops every key and decrypted item. |
-| Leaks through logs, telemetry or the network | No telemetry, analytics, crash reporting or update checks. The only network request Lockwell can make is the opt-in breach check (section 8), which sends 5 hex characters of a SHA-1 hash per password and nothing else. The window's content-security policy only allows talking to Lockwell itself. Nothing decrypted is logged or written to disk. |
+| Leaks through logs, telemetry or the network | No telemetry, analytics or crash reporting. Lockwell makes three kinds of network request, each with its own switch in Settings: the opt-in breach check (section 8), which sends 5 hex characters of a SHA-1 hash per password and nothing else; website icons (section 9), fetched from each login's own website; and update checks against GitHub (section 10). The window's content-security policy only allows talking to Lockwell itself. Nothing decrypted is logged or written to disk. |
 | An old password still opening the vault after it's changed | Changing the master password replaces the vault key, re-encrypts every item, deletes the automatic backups (which are locked with the old password) and turns Windows Hello unlock off. |
 | Other websites, programs or browsers asking for logins | The browser bridge (section 7) only answers Lockwell's own extension, through a pipe only your Windows user can open, after you've approved that browser with a 6-digit code. It only returns logins saved for the page's site, never an https login to an http page, and nothing while Lockwell is locked. |
 | The user interface asking for more than it needs | The window never receives keys. Item lists and details carry only non-secret fields; a password, card number, PIN or one-time-code secret is sent only when the person presses *Reveal*, one field at a time, and hidden again after 30 s. Copying is done in Rust, so a copied secret never passes through the window at all. Editing an item leaves untouched secrets in Rust ("keep" markers). |
@@ -129,8 +129,8 @@ item → its inner id matches. Any failure stops before anything is shown.
   `Zeroizing` and wiped when dropped. Items, fields and vault names wipe themselves on drop.
   Locking (button, Ctrl+L, idle, Windows lock/sleep, minimise, closing the app) drops the
   unlocked vault.
-* Only encrypted bytes go to disk. Settings (`settings.json`) hold no secrets: theme, window
-  material, lock timings, clipboard time, the breach-check switch, and for each paired browser its
+* Only encrypted bytes go to disk. Settings (`settings.json`) hold no secrets: theme, lock
+  timings, clipboard time, the breach-check, website-icon and update switches, and for each paired browser its
   name, dates and the SHA-256 of its pairing key (not the key).
 * Deleted items go to the trash inside the encrypted vault and are removed for good 30 days later,
   on the next save. Each item keeps up to 10 earlier passwords (encrypted, like the item).
@@ -220,3 +220,34 @@ SHA-1 of each login and API-credential password, sends the first 5 hex character
 `https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true`, and compares the
 remaining 35 characters locally. Passwords that share a prefix share a request. Nothing else is
 sent, and the results are not stored.
+
+## 9. Website icons
+
+* On by default (Settings → Privacy → Website icons). Each login's own website is asked for its
+  icon over https: first its home page, for the icons it links to, then `/favicon.ico`. No
+  third-party icon service is used, so a site only learns that someone with a login for it opened
+  Lockwell. Requests carry no cookies and no data from the vault.
+* Only public domain names are asked: no IP addresses, `localhost` or local-network names. Pages are
+  read up to 512 KB and icons up to 200 KB; redirects stay on https. An icon is kept only if its
+  bytes are a PNG, ICO, GIF, JPEG, WebP or SVG image (judged from the content, not the server's
+  word), and it is shown as an `<img>`, where an SVG's scripts never run. The window's
+  content-security policy already limits images to `data:` and Lockwell's own files.
+* The icons are cached in `icons.cache` next to the vault, encrypted with XChaCha20-Poly1305 under the
+  vault key (associated data: `lockwell/side-data/v1`, the vault's UUID and `site-icons`), so the
+  list of sites isn't readable on disk. A master-password change makes the old cache unreadable;
+  it is rebuilt. Icons are fetched again after 30 days, and sites without one are asked again
+  after 7. Turning the switch off deletes the cache.
+
+## 10. Updates
+
+* Lockwell checks `https://github.com/MrBlizo/lockwell/releases/latest/download/latest.json`
+  a few seconds after it starts (Settings → Updates → Check for updates automatically), or when you
+  click Check for updates. Nothing is downloaded or installed until you click Install and restart.
+* The release workflow signs each installer with a minisign key held only by the maintainer (a
+  GitHub Actions secret). The public key is built into Lockwell; the downloaded installer is
+  refused unless its signature verifies. Before the installer runs, Lockwell locks itself, so no
+  key or decrypted item is in memory while it updates.
+* `latest.json` itself is not signed (it is served over https by GitHub). The signature check stops
+  a tampered installer, but someone who could change `latest.json` could offer an *older* signed
+  release. Tauri's `requireSignedVersion` option closes that gap and should be turned on once every
+  release carries a signed version.

@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Lockwell</h1>
-<p align="center"><b>Your secrets, kept well.</b><br/>An offline password manager for Windows, with a liquid-glass design and a browser extension.</p>
+<p align="center"><b>Your secrets, kept well.</b><br/>An offline password manager for Windows, with a browser extension.</p>
 
 <p align="center">
   <img src="docs/screenshots/vault-dark.png" width="820" alt="Lockwell, dark theme" />
@@ -20,7 +20,9 @@
 - **Password generator** — random passwords or passphrases (EFF word list).
 - **Health** — weak, reused and old passwords, checked on your PC; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords.
 - **Import** from 1Password, Bitwarden, Chrome and Firefox CSV exports; encrypted backup and restore.
-- **Liquid glass** — Windows 11 Acrylic or Mica behind frosted panels, light and dark themes.
+- **Website icons** — each login shows its site's own icon, fetched from that site (not a third-party icon service) and kept encrypted with your vault. Can be turned off.
+- **Updates from GitHub** — Lockwell checks for a new release when it starts and installs it when you click **Install and restart**. Updates are signed, and Lockwell refuses one whose signature doesn't match.
+- **Light and dark themes**, following Windows or set by you.
 
 | | |
 |---|---|
@@ -31,7 +33,7 @@
 
 ## Security in short
 
-- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`). No account, no cloud, no telemetry.
+- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`). No account, no cloud, no telemetry. Lockwell goes online only to check GitHub for updates, to ask websites for their icons, and for the breach check when you run it.
 - Master password → **Argon2id** (64 MiB, 3 passes) → wraps a random 256-bit vault key → every item is encrypted with **XChaCha20-Poly1305**, and the file is authenticated so any change is detected.
 - Changing the master password replaces the vault key, re-encrypts everything and removes old backups.
 - The window never holds keys; copying happens in Rust and the clipboard is cleared after 30 seconds.

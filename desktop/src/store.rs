@@ -114,8 +114,6 @@ pub struct PairedBrowser {
 pub struct Settings {
     /// "system", "light" or "dark".
     pub theme: String,
-    /// "acrylic", "mica" or "none" (Windows 11 window material).
-    pub material: String,
     /// Lock after this many idle minutes (0 = never).
     pub autolock_minutes: u32,
     pub lock_on_system_lock: bool,
@@ -125,6 +123,10 @@ pub struct Settings {
     pub browser_integration: bool,
     /// Offer to check passwords against Have I Been Pwned (needs internet, off by default).
     pub breach_check: bool,
+    /// Show each website's own icon next to its logins (asks the site for it).
+    pub site_icons: bool,
+    /// Look for a new version on GitHub when Lockwell starts.
+    pub auto_update: bool,
     pub paired_browsers: Vec<PairedBrowser>,
 }
 
@@ -132,13 +134,14 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             theme: "system".into(),
-            material: "acrylic".into(),
             autolock_minutes: 5,
             lock_on_system_lock: true,
             lock_on_minimize: false,
             clipboard_clear_seconds: 30,
             browser_integration: true,
             breach_check: false,
+            site_icons: true,
+            auto_update: true,
             paired_browsers: Vec::new(),
         }
     }
@@ -148,9 +151,6 @@ impl Settings {
     pub fn sanitized(mut self) -> Self {
         if !matches!(self.theme.as_str(), "system" | "light" | "dark") {
             self.theme = "system".into();
-        }
-        if !matches!(self.material.as_str(), "acrylic" | "mica" | "none") {
-            self.material = "acrylic".into();
         }
         self.autolock_minutes = self.autolock_minutes.min(480);
         self.clipboard_clear_seconds = self.clipboard_clear_seconds.clamp(5, 600);
@@ -226,11 +226,12 @@ mod tests {
     fn settings_sanitize_and_keep_old_files_readable() {
         let dir = temp_dir();
         fs::create_dir_all(&dir).unwrap();
-        // A settings file from Lockwell 1.0 (no material, browsers or breach check).
-        fs::write(dir.join("settings.json"), br#"{"theme":"dark","autolock_minutes":9999,"clipboard_clear_seconds":1}"#).unwrap();
+        // A settings file from Lockwell 1.1 (with the old window material, no website icons).
+        fs::write(dir.join("settings.json"), br#"{"theme":"dark","material":"mica","autolock_minutes":9999,"clipboard_clear_seconds":1}"#).unwrap();
         let s = Settings::load(&dir);
         assert_eq!(s.theme, "dark");
-        assert_eq!(s.material, "acrylic");
+        assert!(s.site_icons);
+        assert!(s.auto_update);
         assert_eq!(s.autolock_minutes, 480);
         assert_eq!(s.clipboard_clear_seconds, 5);
         assert!(!s.breach_check);

@@ -38,7 +38,7 @@
     <span class="code mono">{pretty}</span>
     <svg width="28" height="28" viewBox="0 0 28 28" aria-label="{view.remaining} seconds left">
       <circle cx="14" cy="14" r={R} fill="none" stroke="var(--border)" stroke-width="3" />
-      <circle cx="14" cy="14" r={R} fill="none" stroke={urgent ? "var(--danger)" : "var(--amber)"} stroke-width="3"
+      <circle cx="14" cy="14" r={R} fill="none" stroke={urgent ? "var(--danger)" : "var(--accent)"} stroke-width="3"
         stroke-linecap="round" stroke-dasharray={C} stroke-dashoffset={C * (1 - frac)} transform="rotate(-90 14 14)"
         style="transition: stroke-dashoffset 0.9s linear" />
       <text x="14" y="18" text-anchor="middle" font-size="10" font-weight="700" fill="var(--text-2)">{view.remaining}</text>
@@ -59,10 +59,10 @@
   .code {
     font-size: 22px;
     font-weight: 600;
-    color: var(--teal);
+    color: var(--accent-text);
     letter-spacing: 0.08em;
   }
   :global(:root[data-theme="dark"]) .code {
-    color: #8fd1e0;
+    color: var(--accent-text);
   }
 </style>

@@ -351,3 +351,22 @@ fn tampered_kdf_cost_is_refused_before_any_work() {
     assert!(KdfParams::DEFAULT.validate().is_ok());
     assert!(KdfParams::MAX.validate().is_ok());
 }
+
+#[test]
+fn side_data_is_bound_to_vault_key_and_purpose() {
+    let mut v = sample_vault();
+    let sealed = v.seal_side_data("icons", b"cache bytes").unwrap();
+    assert!(!sealed.windows(5).any(|w| w == b"cache"));
+    assert_eq!(v.open_side_data("icons", &sealed).unwrap().as_slice(), b"cache bytes");
+    assert!(v.open_side_data("other", &sealed).is_none());
+    let mut bad = sealed.clone();
+    let last = bad.len() - 1;
+    bad[last] ^= 1;
+    assert!(v.open_side_data("icons", &bad).is_none());
+    assert!(v.open_side_data("icons", &sealed[..10]).is_none());
+    let other = sample_vault();
+    assert!(other.open_side_data("icons", &sealed).is_none());
+    // A master-password change rotates the vault key: old side data no longer opens.
+    v.change_password(PW, b"another long master password", Some(FAST)).unwrap();
+    assert!(v.open_side_data("icons", &sealed).is_none());
+}

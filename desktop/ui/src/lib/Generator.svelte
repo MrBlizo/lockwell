@@ -145,7 +145,7 @@
     align-items: center;
     gap: 12px;
     padding: 18px 18px 18px 22px;
-    border-left: 4px solid var(--amber);
+    border-left: 4px solid var(--accent);
   }
   .compact .out {
     padding: 12px 12px 12px 16px;
@@ -196,7 +196,7 @@
   }
   .slider input {
     width: 100%;
-    accent-color: var(--teal-500);
+    accent-color: var(--accent);
   }
   .slider strong {
     color: var(--text);

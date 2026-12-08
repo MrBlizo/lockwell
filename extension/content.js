@@ -75,65 +75,75 @@
   const hostEl = document.createElement("lockwell-ui");
   hostEl.style.cssText = "all: initial; position: fixed; inset: 0 auto auto 0; z-index: 2147483647; width: 0; height: 0;";
   const root = hostEl.attachShadow({ mode: "closed" });
+  // Lockwell's mark, drawn inline (a page's rules can block image files and data: images).
+  const MARK = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="38.5" fill="none" stroke="#2f6bed" stroke-width="13"/><path fill="#2f6bed" d="M50 29.5a11.5 11.5 0 0 0-6.2 21.2L41 66.6a2.4 2.4 0 0 0 2.4 2.9h13.2a2.4 2.4 0 0 0 2.4-2.9l-2.8-15.9A11.5 11.5 0 0 0 50 29.5z"/></svg>`;
   root.innerHTML = `
   <style>
     :host { all: initial; }
     * { box-sizing: border-box; font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
-    .glass {
-      --bg: rgba(255,255,255,.72); --fg: #0b2530; --muted: #4c6b76; --line: rgba(255,255,255,.75); --hover: rgba(15,127,149,.10);
-      background: linear-gradient(160deg, rgba(255,255,255,.55), rgba(255,255,255,.18)), var(--bg);
-      color: var(--fg);
-      border: 1px solid var(--line);
-      box-shadow: 0 18px 50px rgba(4,32,46,.28), inset 0 1px 0 rgba(255,255,255,.9);
-      backdrop-filter: blur(22px) saturate(180%);
-      -webkit-backdrop-filter: blur(22px) saturate(180%);
-      border-radius: 18px;
+    .panel {
+      --bg: #ffffff; --fg: #1d2229; --muted: #5b6573; --line: #e3e6ea; --hover: #f2f4f7; --accent: #2f6bed; --accent-hover: #2459d1;
+      background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
+      box-shadow: 0 12px 36px rgba(16,24,40,.18), 0 1px 2px rgba(16,24,40,.06);
     }
     @media (prefers-color-scheme: dark) {
-      .glass { --bg: rgba(16,30,40,.72); --fg: #e8f4f7; --muted: #9bb7c1; --line: rgba(255,255,255,.16); --hover: rgba(43,181,199,.16);
-        background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.02)), var(--bg);
-        box-shadow: 0 18px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.12); }
+      .panel { --bg: #1f242b; --fg: #e7eaee; --muted: #a6afbb; --line: #2e343d; --hover: #2a3038; --accent: #3a78f0; --accent-hover: #4f8dff;
+        box-shadow: 0 12px 36px rgba(0,0,0,.5); }
     }
+    .mark { display: inline-grid; flex: none; }
+    .mark svg { width: 100%; height: 100%; }
     .badge {
-      position: fixed; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 9px; cursor: pointer;
-      display: none; place-items: center;
-      background: linear-gradient(150deg, #22cfd8, #0e7f95 55%, #233f7a);
-      box-shadow: 0 4px 12px rgba(4,32,46,.35), inset 0 1px 0 rgba(255,255,255,.55);
+      position: fixed; width: 24px; height: 24px; padding: 3px; border: 1px solid #dfe3e8; border-radius: 7px; cursor: pointer;
+      display: none; place-items: center; background: #fff; box-shadow: 0 1px 3px rgba(16,24,40,.15);
     }
     .badge.on { display: grid; }
-    .badge:hover { filter: brightness(1.08); }
-    .badge svg { width: 14px; height: 14px; }
-    .menu { position: fixed; width: 300px; padding: 8px; display: none; }
-    .menu.on { display: block; animation: pop .16s ease-out; }
-    .head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
-    .head img { width: 18px; height: 18px; }
-    .item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 9px 10px; border: 0; border-radius: 12px; background: transparent; color: var(--fg); cursor: pointer; }
+    .badge:hover { border-color: #2f6bed; }
+    .badge svg { width: 16px; height: 16px; }
+    .menu { position: fixed; width: 300px; padding: 6px; display: none; }
+    .menu.on { display: block; animation: pop .14s ease-out; }
+    .head { display: flex; align-items: center; gap: 7px; padding: 6px 8px 8px; font-size: 12px; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+    .head .mark { width: 16px; height: 16px; }
+    .item { display: flex; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--fg); cursor: pointer; }
     .item:hover, .item:focus-visible { background: var(--hover); outline: none; }
-    .av { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; flex: none; font-weight: 700; font-size: 13px;
-      color: #fff; background: linear-gradient(150deg, #2bc4cf, #1b6f9a); box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
-    .t { font-size: 13.5px; font-weight: 600; line-height: 1.2; }
+    .av { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; flex: none; font-weight: 650; font-size: 13px; color: #fff; background: #2f6bed; overflow: hidden; }
+    .av.site { background: #fff; border: 1px solid var(--line); }
+    .av img { width: 18px; height: 18px; object-fit: contain; }
+    .t { font-size: 13.5px; font-weight: 600; line-height: 1.25; }
     .s { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
-    .empty { padding: 10px 10px 12px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+    .empty { padding: 8px 8px 10px; font-size: 13px; color: var(--muted); line-height: 1.4; }
     .bar { position: fixed; top: 16px; right: 16px; width: 340px; padding: 16px; display: none; }
-    .bar.on { display: block; animation: pop .2s ease-out; }
+    .bar.on { display: block; animation: pop .18s ease-out; }
     .bar .title { display: flex; gap: 10px; align-items: center; font-weight: 650; font-size: 14px; }
-    .bar .title img { width: 26px; height: 26px; }
+    .bar .title .mark { width: 22px; height: 22px; }
     .bar p { margin: 8px 0 14px; font-size: 13px; color: var(--muted); line-height: 1.4; word-break: break-word; }
     .row { display: flex; gap: 8px; justify-content: flex-end; }
-    .btn { border: 1px solid var(--line); border-radius: 11px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--fg); background: rgba(255,255,255,.25); }
-    .btn.primary { color: #fff; border-color: transparent; background: linear-gradient(150deg, #22cfd8, #0e7f95 60%, #1d4f86); box-shadow: 0 6px 16px rgba(14,127,149,.35), inset 0 1px 0 rgba(255,255,255,.45); }
-    .btn:hover { filter: brightness(1.06); }
-    @keyframes pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+    .btn { border: 1px solid var(--line); border-radius: 7px; padding: 7px 14px; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--fg); background: var(--bg); }
+    .btn:hover { background: var(--hover); }
+    .btn.primary { color: #fff; border-color: var(--accent); background: var(--accent); }
+    .btn.primary:hover { background: var(--accent-hover); }
+    @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
   </style>
-  <button class="badge" part="badge" title="Lockwell" aria-label="Fill with Lockwell">
-    <svg viewBox="0 0 24 24"><path fill="#FFD48A" d="M12 3.5a4.2 4.2 0 0 0-2.1 7.84L8.7 16.6c-.13.55.28 1.07.84 1.07h4.92c.56 0 .97-.52.84-1.07l-1.2-5.26A4.2 4.2 0 0 0 12 3.5z"/></svg>
-  </button>
-  <div class="menu glass" role="listbox"></div>
-  <div class="bar glass" role="dialog" aria-live="polite"></div>`;
+  <button class="badge" part="badge" title="Lockwell" aria-label="Fill with Lockwell">${MARK}</button>
+  <div class="menu panel" role="listbox"></div>
+  <div class="bar panel" role="dialog" aria-live="polite"></div>`;
   const badge = root.querySelector(".badge");
   const menu = root.querySelector(".menu");
   const bar = root.querySelector(".bar");
-  const logo = chrome.runtime.getURL("icons/icon-32.png");
+  const markEl = () => {
+    const m = el("span", "mark");
+    m.innerHTML = MARK;
+    return m;
+  };
+  // The page's own icon, for its logins in the menu.
+  const pageIcon = () => {
+    const link = [...document.querySelectorAll("link[rel~='icon'], link[rel='apple-touch-icon']")].find((l) => l.href);
+    try {
+      const u = new URL(link?.href || "/favicon.ico", location.href);
+      return u.protocol === "https:" || u.protocol === "http:" ? u.href : null;
+    } catch {
+      return null;
+    }
+  };
   const mount = () => {
     if (!hostEl.isConnected) (document.body || document.documentElement).appendChild(hostEl);
   };
@@ -195,9 +205,7 @@
   async function openMenu() {
     menu.replaceChildren();
     const head = el("div", "head");
-    const img = el("img");
-    img.src = logo;
-    head.append(img, el("span", null, "Lockwell"));
+    head.append(markEl(), el("span", null, "Lockwell"));
     menu.append(head);
     menu.classList.add("on");
     place();
@@ -213,7 +221,19 @@
     for (const it of r.items) {
       const b = el("button", "item");
       b.setAttribute("role", "option");
-      const av = el("span", "av", (it.title || "?").trim().charAt(0).toUpperCase());
+      const letter = (it.title || "?").trim().charAt(0).toUpperCase();
+      const av = el("span", "av", letter);
+      const icon = it.exact ? pageIcon() : null;
+      if (icon) {
+        const img = el("img");
+        img.alt = "";
+        img.addEventListener("load", () => {
+          av.textContent = "";
+          av.classList.add("site");
+          av.append(img);
+        });
+        img.src = icon;
+      }
       const txt = el("span");
       txt.append(el("div", "t", it.title), el("div", "s", it.username || "No username"));
       b.append(av, txt);
@@ -277,9 +297,7 @@
     mount();
     bar.replaceChildren();
     const title = el("div", "title");
-    const img = el("img");
-    img.src = logo;
-    title.append(img, el("span", null, kind === "update" ? "Update this password in Lockwell?" : "Save this login to Lockwell?"));
+    title.append(markEl(), el("span", null, kind === "update" ? "Update this password in Lockwell?" : "Save this login to Lockwell?"));
     const p = el("p", null, `${username || "No username"} · ${host}`);
     const row = el("div", "row");
     const later = el("button", "btn", "Not now");

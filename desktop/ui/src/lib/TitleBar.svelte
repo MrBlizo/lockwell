@@ -1,10 +1,11 @@
 <script lang="ts">
-  // Lockwell's own glass title bar (the window has no Windows frame).
+  // Lockwell's own title bar (the window has no Windows frame). With `split`,
+  // its left part continues the dark sidebar below it.
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
 
-  let { subtitle = "" }: { subtitle?: string } = $props();
+  let { subtitle = "", split = false }: { subtitle?: string; split?: boolean } = $props();
   const win = (() => {
     try {
       return getCurrentWindow();
@@ -14,7 +15,7 @@
   })();
 </script>
 
-<header class="titlebar" data-tauri-drag-region>
+<header class="titlebar" class:split data-tauri-drag-region>
   <div class="brand" data-tauri-drag-region>
     <Logo size={20} />
     <span class="name" data-tauri-drag-region>Lockwell</span>
@@ -29,12 +30,20 @@
 
 <style>
   .titlebar {
-    height: 40px;
+    height: 38px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 6px 0 16px;
+    padding: 0 0 0 16px;
     flex: none;
+    background: var(--app);
+    color: var(--text);
+  }
+  .titlebar.split {
+    background: linear-gradient(to right, var(--sidebar) var(--sidebar-w), var(--app) var(--sidebar-w));
+  }
+  .titlebar.split .brand {
+    color: var(--sidebar-strong);
   }
   .brand {
     display: flex;
@@ -53,17 +62,16 @@
   }
   .controls {
     display: flex;
-    gap: 2px;
+    height: 100%;
   }
   .ctl {
-    width: 44px;
-    height: 30px;
+    width: 46px;
+    height: 100%;
     display: grid;
     place-items: center;
     border: none;
     background: transparent;
     color: var(--text-2);
-    border-radius: 9px;
     cursor: pointer;
     transition: background 0.12s, color 0.12s;
   }
@@ -72,7 +80,7 @@
     color: var(--text);
   }
   .ctl.close:hover {
-    background: #e5463c;
+    background: #c42b1c;
     color: #fff;
   }
 </style>

@@ -8,5 +8,6 @@ pub mod generator;
 pub mod health;
 pub mod import;
 pub mod matching;
+pub mod siteicon;
 pub mod totp;
 pub mod vault;
