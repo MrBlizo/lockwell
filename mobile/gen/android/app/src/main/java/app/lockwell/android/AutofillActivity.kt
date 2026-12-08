@@ -60,6 +60,9 @@ class AutofillActivity : AppCompatActivity() {
   }
 
   private val worker = Executors.newSingleThreadExecutor()
+
+  /** A string value; "" for a missing or null one (optString gives "null" for JSON null). */
+  private fun text(o: JSONObject, key: String): String = if (o.isNull(key)) "" else o.optString(key, "")
   private var dialog: AlertDialog? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
@@ -177,7 +180,7 @@ class AutofillActivity : AppCompatActivity() {
       Toast.makeText(this, offer.getString("error"), Toast.LENGTH_LONG).show()
       return cancel()
     }
-    val warning = offer.optString("warning", "")
+    val warning = text(offer, "warning")
     if (warning.isNotEmpty()) {
       dialog = MaterialAlertDialogBuilder(this)
         .setTitle("This may be a fake site")
@@ -192,7 +195,7 @@ class AutofillActivity : AppCompatActivity() {
       if (arr == null) return
       for (i in 0 until arr.length()) {
         val c = arr.getJSONObject(i)
-        val user = c.optString("username")
+        val user = text(c, "username")
         choices.add(Choice(c.getString("id"), if (user.isEmpty()) c.getString("title") else "${c.getString("title")}\n$user", matched))
       }
     }
@@ -260,16 +263,16 @@ class AutofillActivity : AppCompatActivity() {
     val shown = LockwellAutofillService.presentation(packageName, choice.label.substringBefore('\n'))
     val dataset = Dataset.Builder(shown)
     var any = false
-    val user = creds.optString("username")
-    val pw = creds.optString("password")
+    val user = text(creds, "username")
+    val pw = text(creds, "password")
     if (user.isNotEmpty()) ids(USERNAMES).forEach { dataset.setValue(it, AutofillValue.forText(user)); any = true }
     if (pw.isNotEmpty()) ids(PASSWORDS).forEach { dataset.setValue(it, AutofillValue.forText(pw)); any = true }
     if (!any) {
       Toast.makeText(this, "That login has nothing to fill here.", Toast.LENGTH_LONG).show()
       return cancel()
     }
-    val otp = creds.optString("otp")
-    if (otp.isNotEmpty() && otp != "null") {
+    val otp = text(creds, "otp")
+    if (otp.isNotEmpty()) {
       copySensitive(otp)
       Toast.makeText(this, "One-time code copied", Toast.LENGTH_SHORT).show()
     }
