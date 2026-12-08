@@ -11,7 +11,7 @@ PW=CorrectHorseBattery77Staple
 fail() {
   echo "FAILED: $*"
   echo "---- screen ----"
-  dump | tr '>' '\n' | grep -E 'text="[^"]+"|content-desc="[^"]+"' | sed -E 's/.*(text="[^"]*").*(content-desc="[^"]*").*/\1 \2/' | head -80
+  dump | tr '>' '\n' | grep -E 'text="[^"]+"|content-desc="[^"]+"|EditText' | sed -E 's/.*(text="[^"]*").*(class="[^"]*").*(content-desc="[^"]*").*(bounds="[^"]*").*/\1 \2 \3 \4/' | head -80
   echo "---- log ----"
   adb logcat -d | grep -iE "lockwell|AndroidRuntime|tauri|RustStdout|Autofill" | tail -150
   exit 1
@@ -38,7 +38,8 @@ for node in re.findall(r"<node [^>]*>", x):
 def centre(b):
     return "%d %d" % ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2)
 if want.startswith("class:"):
-    hits = [b for t, d, c, b in nodes if c == want[6:]]
+    name, _, nth = want[6:].partition("#")
+    hits = [b for t, d, c, b in nodes if c == name][int(nth or 1) - 1:]
 else:
     hits = [b for t, d, c, b in nodes if want in (t, d)] or [b for t, d, c, b in nodes if want in t or want in d]
 if hits:
@@ -72,9 +73,9 @@ sleep 5
 
 echo "== create a vault"
 tap "Create a new vault" 60
-tap "Master password"
+tap "class:android.widget.EditText#1"
 type_text "$PW"
-tap "Type it again"
+tap "class:android.widget.EditText#2"
 type_text "$PW"
 tap "I understand"
 tap "Create vault"
@@ -135,9 +136,9 @@ if [ -n "$RELEASE" ]; then
   adb shell am start -n $PKG/.MainActivity
   sleep 5
   tap "Create a new vault" 60
-  tap "Master password"
+  tap "class:android.widget.EditText#1"
   type_text "$PW"
-  tap "Type it again"
+  tap "class:android.widget.EditText#2"
   type_text "$PW"
   tap "I understand"
   tap "Create vault"
