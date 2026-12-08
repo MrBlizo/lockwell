@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Intent
 import android.os.CancellationSignal
 import android.service.autofill.AutofillService
+import android.service.autofill.Dataset
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
 import android.service.autofill.FillResponse
@@ -47,8 +48,13 @@ class LockwellAutofillService : AutofillService() {
       PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
     ).intentSender
 
-    val response = FillResponse.Builder()
-      .setAuthentication(form.ids.toTypedArray(), sender, presentation(packageName, "Fill with Lockwell"))
+    // One locked entry: after unlocking and picking, AutofillActivity returns
+    // the real values and Android fills them straight away.
+    val shown = presentation(packageName, "Fill with Lockwell")
+    val locked = Dataset.Builder(shown)
+    form.ids.forEach { locked.setValue(it, null, shown) }
+    locked.setAuthentication(sender)
+    val response = FillResponse.Builder().addDataset(locked.build())
     if (form.passwords.isNotEmpty()) {
       var type = SaveInfo.SAVE_DATA_TYPE_PASSWORD
       if (form.usernames.isNotEmpty()) type = type or SaveInfo.SAVE_DATA_TYPE_USERNAME

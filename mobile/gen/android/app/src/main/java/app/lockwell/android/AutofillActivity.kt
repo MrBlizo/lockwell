@@ -23,7 +23,6 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import android.service.autofill.Dataset
-import android.service.autofill.FillResponse
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -276,8 +275,7 @@ class AutofillActivity : AppCompatActivity() {
       copySensitive(otp)
       Toast.makeText(this, "One-time code copied", Toast.LENGTH_SHORT).show()
     }
-    val response = FillResponse.Builder().addDataset(dataset.build()).build()
-    setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, response))
+    setResult(RESULT_OK, Intent().putExtra(AutofillManager.EXTRA_AUTHENTICATION_RESULT, dataset.build()))
     finish()
   }
 
