@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   release:
+    # Android releases (tags like android-v2.0.0) are built by android-release.yml.
+    if: ${{ !startsWith(github.event.release.tag_name, 'android-') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

@@ -52,9 +52,9 @@ jobs:
 
       - name: APK
         working-directory: mobile
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
+          echo "NDK: $NDK_HOME"
           ./ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 armv7 x86_64 --ci
           mkdir -p ../android-out
           find gen/android/app/build/outputs/apk -name "*.apk" -exec cp {} ../android-out/ \;
