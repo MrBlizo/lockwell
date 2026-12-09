@@ -21,10 +21,12 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 lockwell-core.workspace = true
 # Desktop shell. "custom-protocol" embeds the built UI so a plain `cargo build` runs offline.
-tauri = { version = "2", features = ["custom-protocol"] }
+tauri = { version = "2", features = ["custom-protocol", "tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-notification = "2"
 serde.workspace = true
 serde_json.workspace = true
 zeroize.workspace = true
@@ -63,6 +65,8 @@ windows-sys = { version = "0.59", features = [
 ] }
 # Windows Hello (WinRT KeyCredentialManager).
 windows = { version = "0.61", features = [
+    "ApplicationModel",
+    "ApplicationModel_Activation",
     "Foundation",
     "Security_Credentials",
     "Security_Cryptography",

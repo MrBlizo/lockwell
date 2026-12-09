@@ -409,6 +409,18 @@
   </section>
 
   <section class="card">
+    <h2>Starting & closing</h2>
+    <label class="row">
+      <div><strong>Start with Windows</strong><div class="muted">Lockwell starts in the tray when you sign in, so the browser extension is ready.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.start_with_windows} onchange={(e) => update({ start_with_windows: e.currentTarget.checked })} /><span></span></span>
+    </label>
+    <label class="row">
+      <div><strong>Keep running in the tray when closed</strong><div class="muted">Closing the window keeps Lockwell next to the clock. Quit it from the tray icon.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.close_to_tray} onchange={(e) => update({ close_to_tray: e.currentTarget.checked })} /><span></span></span>
+    </label>
+  </section>
+
+  <section class="card">
     <h2>Locking & clipboard</h2>
     <div class="row">
       <div><strong>Lock when idle</strong><div class="muted">After this long without keyboard or mouse input.</div></div>

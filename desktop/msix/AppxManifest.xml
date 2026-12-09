@@ -14,7 +14,8 @@
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap rescap desktop">
 
   <Identity
     Name="IbrahimOulkhir.Lockwell"
@@ -47,6 +48,12 @@
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square310x310Logo="Assets\Square310x310Logo.png" Square71x71Logo="Assets\Square71x71Logo.png" ShortName="Lockwell" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- "Start with Windows" (off until the person turns it on in Lockwell). -->
+        <desktop:Extension Category="windows.startupTask" Executable="lockwell.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="LockwellStartup" Enabled="false" DisplayName="Lockwell" />
+        </desktop:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

@@ -16,7 +16,9 @@ pub mod net;
 pub mod quick;
 pub mod rollback;
 pub mod platform;
+pub mod startup;
 pub mod store;
+pub mod tray;
 pub mod updates;
 
 use commands::AppState;
@@ -123,7 +125,12 @@ pub fn run() {
         *state.vault.lock().unwrap() = Some(lockwell_core::demo::demo_vault());
     }
 
+    let hidden = !demo && startup::started_by_windows();
     let app = tauri::Builder::default()
+        // A second start (a shortcut, or the Store's Launch button) shows the
+        // running copy instead of starting another one.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(quick::plugin())
@@ -226,6 +233,8 @@ pub fn run() {
                 .shadow(true)
                 // Nothing from the window (cache, storage) is kept on disk.
                 .incognito(true)
+                // Started with Windows: stay in the tray until opened.
+                .visible(!hidden)
                 // Blank in screenshots, screen sharing and recordings (Settings).
                 .content_protected(hide_from_capture);
             // Automated checks open the window behind others without taking focus.
@@ -255,6 +264,24 @@ pub fn run() {
 
             let handle = app.handle().clone();
             if !demo {
+                if let Err(e) = tray::install(&handle) {
+                    eprintln!("lockwell: no tray icon: {e}");
+                }
+                startup::refresh();
+                // Closing the window keeps Lockwell in the tray (Settings).
+                let h6 = handle.clone();
+                window.on_window_event(move |event| {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        let st = h6.state::<AppState>();
+                        if st.settings().close_to_tray {
+                            api.prevent_close();
+                            if let Some(w) = h6.get_webview_window("main") {
+                                let _ = w.hide();
+                            }
+                            tray_notice(&h6);
+                        }
+                    }
+                });
                 // Windows lock, sleep and (optionally) minimise.
                 let h2 = handle.clone();
                 platform::on_system_event(Box::new(move |reason| {
@@ -338,6 +365,25 @@ pub fn run() {
             handle.state::<AppState>().lock_now();
         }
     });
+}
+
+/// The first time the window closes to the tray, say where Lockwell went.
+fn tray_notice(app: &AppHandle) {
+    let st = app.state::<AppState>();
+    let mut s = st.settings();
+    if s.tray_notice_shown {
+        return;
+    }
+    use tauri_plugin_notification::NotificationExt;
+    let _ = app
+        .notification()
+        .builder()
+        .title("Lockwell is still running")
+        .body("It stays in the tray so the browser extension keeps working. Quit it from the tray icon.")
+        .show();
+    s.tray_notice_shown = true;
+    let _ = s.save(&st.dir);
+    *st.settings.lock().unwrap_or_else(|p| p.into_inner()) = s;
 }
 
 async fn tokio_sleep(d: Duration) {

@@ -24,6 +24,9 @@ export interface Settings {
   auto_update: boolean;
   generator: GeneratorPrefs;
   hide_from_capture: boolean;
+  start_with_windows: boolean;
+  close_to_tray: boolean;
+  tray_notice_shown: boolean;
   vault_folder: string;
   quick_access: boolean;
   paired_browsers: PairedBrowser[];

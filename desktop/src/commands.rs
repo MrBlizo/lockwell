@@ -1247,7 +1247,12 @@ pub async fn import_backup(state: State<'_, AppState>, path: String, password: S
 
 #[tauri::command]
 pub async fn get_settings(state: State<'_, AppState>) -> Res<Settings> {
-    Ok(state.settings())
+    let mut s = state.settings();
+    // Windows decides (the person may have turned it off in Task Manager).
+    if !state.demo {
+        s.start_with_windows = crate::startup::is_enabled();
+    }
+    Ok(s)
 }
 
 #[tauri::command]
@@ -1273,6 +1278,18 @@ pub async fn set_settings(app: AppHandle, state: State<'_, AppState>, settings: 
     }
     if s.hide_from_capture != state.settings().hide_from_capture {
         crate::apply_capture_protection(&app, s.hide_from_capture && !state.demo);
+    }
+    if !state.demo && s.start_with_windows != crate::startup::is_enabled() {
+        match crate::startup::set(s.start_with_windows) {
+            Ok(on) => s.start_with_windows = on,
+            Err(e) => {
+                s.start_with_windows = crate::startup::is_enabled();
+                let _ = s.save(&state.dir);
+                *state.settings.lock().unwrap_or_else(|p| p.into_inner()) = s;
+                return Err(e);
+            }
+        }
+        let _ = s.save(&state.dir);
     }
     *state.settings.lock().unwrap_or_else(|p| p.into_inner()) = s.clone();
     Ok(s)
