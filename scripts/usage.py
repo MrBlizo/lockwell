@@ -10,6 +10,7 @@ day before:
                       twice counts twice; one with updates turned off isn't seen)
     installers      new downloads of the installer
     extensions      new downloads of the extension zips
+    android         new downloads of the Android app (APK)
 
     python scripts/usage.py <owner/repo> <stats-folder>
 
@@ -25,13 +26,13 @@ import sys
 import urllib.request
 from pathlib import Path
 
-FIELDS = ["date", "update_checks", "installers", "extensions",
-          "update_checks_total", "installers_total", "extensions_total"]
+FIELDS = ["date", "update_checks", "installers", "extensions", "android",
+          "update_checks_total", "installers_total", "extensions_total", "android_total"]
 
 
 def totals(releases):
     """Sum each kind of asset over every release (each release has its own counters)."""
-    t = {"update_checks": 0, "installers": 0, "extensions": 0}
+    t = {"update_checks": 0, "installers": 0, "extensions": 0, "android": 0}
     for r in releases:
         for a in r.get("assets", []):
             n, c = a["name"], a.get("download_count", 0)
@@ -41,6 +42,8 @@ def totals(releases):
                 t["installers"] += c
             elif n.startswith("Lockwell-extension"):
                 t["extensions"] += c
+            elif n.endswith(".apk"):
+                t["android"] += c
     return t
 
 
@@ -66,16 +69,17 @@ def record(rows, today, t):
     for k, v in t.items():
         row[f"{k}_total"] = v
         # A release deleted on GitHub takes its counters with it: never below 0.
-        row[k] = max(0, v - int(prev[f"{k}_total"])) if prev else 0
+        # A column added later starts from 0 on the earlier rows.
+        row[k] = max(0, v - int(prev.get(f"{k}_total") or 0)) if prev else 0
     rows.append(row)
     return rows
 
 
 def table(rows, days=14):
-    lines = ["| Day | Apps checking for updates | Installer downloads | Extension downloads |",
-             "|---|---:|---:|---:|"]
+    lines = ["| Day | Windows apps checking for updates | Windows installer downloads | Extension downloads | Android downloads |",
+             "|---|---:|---:|---:|---:|"]
     for r in rows[-days:][::-1]:
-        lines.append(f"| {r['date']} | {r['update_checks']} | {r['installers']} | {r['extensions']} |")
+        lines.append(f"| {r['date']} | {r['update_checks']} | {r['installers']} | {r['extensions']} | {r.get('android') or 0} |")
     return "\n".join(lines)
 
 
@@ -87,7 +91,7 @@ def main():
     today = dt.datetime.now(dt.timezone.utc).date().isoformat()
     rows = record(rows, today, totals(fetch(repo)))
     with path.open("w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
+        w = csv.DictWriter(f, fieldnames=FIELDS, restval=0)
         w.writeheader()
         w.writerows(rows)
     body = table(rows)
@@ -95,6 +99,8 @@ def main():
         "# Lockwell usage\n\nCounted once a day from GitHub's download numbers; Lockwell itself sends nothing. "
         "\"Apps checking for updates\" is close to the number of people who used Lockwell that day "
         "(an app opened twice counts twice; apps with automatic updates turned off aren't seen). "
+        "Android and Microsoft Store copies don't check GitHub, so only their downloads show here; "
+        "Store installs and daily users are in Partner Center (Analytics). "
         "The first day has no earlier day to compare with, so it shows 0.\n\n" + body + "\n\nAll days: [usage.csv](usage.csv)\n")
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
