@@ -3,7 +3,7 @@
 </p>
 
 <h1 align="center">Lockwell</h1>
-<p align="center"><b>Your secrets, kept well.</b><br/>An offline password manager for Windows, with a browser extension.</p>
+<p align="center"><b>Your secrets, kept well.</b><br/>An offline password manager for Windows and Android, with a browser extension.</p>
 
 <p align="center">
   <img src="docs/screenshots/vault-dark.png" width="820" alt="Lockwell, dark theme" />
@@ -61,6 +61,14 @@ Full details: [docs/SECURITY.md](docs/SECURITY.md). Lockwell has **not** been in
 
 Download the `.msi` installer and the extension zip from the [latest release](https://github.com/MrBlizo/lockwell/releases/latest), or build it yourself (below). Install the MSI and open Lockwell. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm (**More info → Run anyway**).
 
+### Android
+
+Download `Lockwell_<version>_android.apk` from the [Android release](https://github.com/MrBlizo/lockwell/releases) and open it on your phone (Android 9 or later; allow installing from your browser when asked). Then:
+
+- **Use the vault from your computer**: tap **I have a vault in OneDrive**, sign in with Microsoft, and choose the vault file (on the computer, keep the vault in your OneDrive folder: Settings → Vault location). Changes on either side are merged item by item.
+- **Fill passwords in apps and browsers**: Settings → **Fill passwords in apps and browsers** → choose Lockwell. Tap **Fill with Lockwell** above a login form; Lockwell also offers to save logins you type.
+- **Fingerprint unlock**: Settings → Fingerprint unlock.
+
 ### The browser extension
 
 In Lockwell, open **Settings → Browser extension** and click **Add to** your browser (Chrome, Edge, Brave, Opera or Vivaldi). Lockwell opens the browser's extensions page and its extension folder: turn on **Developer mode**, click **Load unpacked** and choose that folder. Loaded from there, the extension updates itself with Lockwell.
@@ -91,6 +99,7 @@ To try it without touching a real vault, set `LOCKWELL_DATA_DIR` to an empty tes
 | `crates/winpipe` | The per-user named pipe between the browser host and the app (Windows). |
 | `desktop` | The Tauri app: Rust commands (`src/`) and the Svelte interface (`ui/`). |
 | `host` | `lockwell-host.exe`, which browsers start to talk to Lockwell. |
+| `mobile` | Lockwell for Android: Rust (`src/`: vault, OneDrive sync, autofill matching), the Svelte interface (`ui/`) and the Android project (`gen/android`: fingerprint, clipboard and the autofill service in Kotlin). |
 | `extension` | The browser extension (Manifest V3; `scripts/pack-extension.mjs` builds its zip). |
 | `assets/brand` | The logo. |
 

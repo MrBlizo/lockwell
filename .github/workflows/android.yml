@@ -1,0 +1,108 @@
+name: Android
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "mobile/**"
+      - "crates/core/**"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "crates/core/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            mobile/gen/android/**/*.gradle*
+            mobile/gen/android/gradle/wrapper/gradle-wrapper.properties
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: mobile/ui/package-lock.json
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mobile
+
+      - name: System libraries for the desktop test build
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      - name: UI
+        run: |
+          npm --prefix mobile/ui ci
+          npm --prefix mobile/ui run check
+          npm --prefix mobile/ui run build
+
+      - name: Tests
+        working-directory: mobile
+        run: cargo test --locked
+
+      - name: APK
+        working-directory: mobile
+        run: |
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
+          echo "NDK: $NDK_HOME"
+          ./ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 armv7 x86_64 --ci
+          mkdir -p ../android-out
+          cp "$(find gen/android/app/build/outputs/apk -name '*debug*.apk' | head -1)" ../android-out/lockwell-debug.apk
+          # The release build (shrunk by R8), signed with a throwaway key just for the emulator test.
+          ./ui/node_modules/.bin/tauri android build --apk --target x86_64 --ci
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storetype PKCS12 -alias t -keyalg RSA -keysize 2048 \
+            -validity 2 -dname CN=test -storepass testtest -keypass testtest
+          unsigned=$(find gen/android/app/build/outputs/apk -name '*release*unsigned*.apk' | head -1)
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-pass pass:testtest --out ../android-out/lockwell-release-test.apk "$RUNNER_TEMP/aligned.apk"
+          ls -l ../android-out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lockwell-android
+          path: android-out/*.apk
+
+  # An extra end-to-end check on an emulator. Informational: a slow or flaky
+  # emulator never blocks the build.
+  emulator:
+    needs: apk
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lockwell-android
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Create a vault, add a login and fill it with autofill
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: bash mobile/tests/emulator.sh apk/lockwell-debug.apk apk/lockwell-release-test.apk

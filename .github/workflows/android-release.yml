@@ -1,0 +1,87 @@
+name: Android release
+
+# Publishing a GitHub Release with a tag like android-v2.0.0 builds Lockwell for
+# Android from that tag, signs the APK with the key in the ANDROID_KEYSTORE
+# secret (the same key for every release, or phones refuse the update), and
+# attaches it with its SHA-256 checksum.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    if: ${{ startsWith(github.event.release.tag_name, 'android-v') }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+          cache-dependency-path: |
+            mobile/gen/android/**/*.gradle*
+            mobile/gen/android/gradle/wrapper/gradle-wrapper.properties
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: mobile/ui/package-lock.json
+
+      - name: Version matches the tag
+        run: |
+          v=$(jq -r .version mobile/tauri.conf.json)
+          test "android-v$v" = "${{ github.event.release.tag_name }}" || { echo "mobile/tauri.conf.json says $v"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: System libraries for the tests
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      - name: UI and tests
+        run: |
+          npm --prefix mobile/ui ci
+          npm --prefix mobile/ui run check
+          npm --prefix mobile/ui run build
+          (cd mobile && cargo test --locked)
+
+      - name: APK
+        working-directory: mobile
+        run: |
+          export NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
+          ./ui/node_modules/.bin/tauri android build --apk --target aarch64 armv7 x86_64 --ci
+
+      - name: Sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          test -n "$KEYSTORE" || { echo "The ANDROID_KEYSTORE secret is missing."; exit 1; }
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          unsigned=$(find mobile/gen/android/app/build/outputs/apk -name "*universal*release*unsigned*.apk" | head -1)
+          test -n "$unsigned" || { find mobile/gen/android/app/build/outputs -name "*.apk"; exit 1; }
+          mkdir -p out
+          "$tools/zipalign" -P 16 -f 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEYSTORE_PASSWORD \
+            --out "out/Lockwell_${VERSION}_android.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$RUNNER_TEMP/release.jks"
+          "$tools/apksigner" verify --print-certs "out/Lockwell_${VERSION}_android.apk" | grep -E "SHA-256|DN"
+          (cd out && sha256sum *.apk > SHA256SUMS-android.txt && cat SHA256SUMS-android.txt)
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name }}
+          body_path: docs/release-notes/${{ github.event.release.tag_name }}.md
+          files: |
+            out/*.apk
+            out/SHA256SUMS-android.txt

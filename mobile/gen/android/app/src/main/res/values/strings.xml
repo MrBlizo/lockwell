@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">"Lockwell"</string>
+    <string name="main_activity_title">"Lockwell"</string>
+    <string name="autofill_label">"Lockwell"</string>
+</resources>

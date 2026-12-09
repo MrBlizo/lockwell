@@ -4,6 +4,14 @@ desktop/ui/node_modules/
 desktop/ui/dist/
 desktop/gen/
 desktop/binaries/
+mobile/target/
+mobile/ui/node_modules/
+mobile/ui/dist/
+mobile/gen/schemas/
+*.apk
+*.aab
+*.jks
+*.keystore
 *.msi
 *.zip
 

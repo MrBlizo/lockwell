@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "The app window may use core events. Lockwell's own commands are listed in src/lib.rs; nothing else (no opener or deep-link calls from the page: the Rust side handles those).",
+  "windows": ["main"],
+  "platforms": ["android", "linux", "windows", "macOS"],
+  "permissions": ["core:default"]
+}
