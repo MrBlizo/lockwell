@@ -49,6 +49,12 @@ if hits:
 wait_for() {
   for i in $(seq 1 "${2:-30}"); do
     [ -n "$(find_node "$1")" ] && return 0
+    # A slow emulator sometimes shows "<app> isn't responding" over everything.
+    if [ -n "$(find_node "isn't responding")" ]; then
+      adb shell input tap $(find_node "Wait")
+      sleep 2
+      continue
+    fi
     # Below the visible part of the page? Scroll down a little every few tries.
     if [ $((i % 3)) -eq 0 ]; then
       size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
@@ -73,6 +79,8 @@ type_text() {
 # nothing covers the next one.
 for ime in $(adb shell ime list -s); do adb shell ime disable "$ime" >/dev/null; done
 adb install -r "$APK" || fail "install"
+# Let the freshly booted emulator settle before starting.
+sleep 20
 adb logcat -c
 adb shell am start -n $PKG/.MainActivity
 sleep 5
