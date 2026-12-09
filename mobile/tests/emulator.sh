@@ -64,7 +64,8 @@ wait_for() {
     if [ $((i % 3)) -eq 0 ]; then
       size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
       w=${size%x*}; h=${size#*x}
-      adb shell input swipe $((w / 2)) $((h * 2 / 3)) $((w / 2)) $((h / 3)) 300
+      # Inside the page (a keyboard can take the bottom half of the screen).
+      adb shell input swipe $((w / 2)) $((h * 45 / 100)) $((w / 2)) $((h * 15 / 100)) 400
     fi
     sleep 1
   done
