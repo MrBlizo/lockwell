@@ -1,24 +1,27 @@
 name: Android release
 
-# Publishing a GitHub Release with a tag like android-v2.0.0 builds Lockwell for
-# Android from that tag, signs the APK with the key in the ANDROID_KEYSTORE
+# Builds Lockwell for Android, signs the APK with the key in the ANDROID_KEYSTORE
 # secret (the same key for every release, or phones refuse the update), and
-# attaches it with its SHA-256 checksum.
+# attaches it with its SHA-256 checksum to an existing release (Lockwell's
+# Windows and Android downloads share one release). Run it from the Actions tab
+# ("Run workflow") with the release's tag; it also adds an Android section to
+# that release's notes once.
 on:
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Tag of the release to attach the APK to"
+        required: true
+        default: v1.4.1
 
 permissions:
   contents: write
 
 jobs:
   apk:
-    if: ${{ startsWith(github.event.release.tag_name, 'android-v') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.release.tag_name }}
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -36,11 +39,8 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/ui/package-lock.json
 
-      - name: Version matches the tag
-        run: |
-          v=$(jq -r .version mobile/tauri.conf.json)
-          test "android-v$v" = "${{ github.event.release.tag_name }}" || { echo "mobile/tauri.conf.json says $v"; exit 1; }
-          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - name: Version
+        run: echo "VERSION=$(jq -r .version mobile/tauri.conf.json)" >> "$GITHUB_ENV"
 
       - name: System libraries for the tests
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
@@ -78,10 +78,14 @@ jobs:
           "$tools/apksigner" verify --print-certs "out/Lockwell_${VERSION}_android.apk" | grep -E "SHA-256|DN"
           (cd out && sha256sum *.apk > SHA256SUMS-android.txt && cat SHA256SUMS-android.txt)
 
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.event.release.tag_name }}
-          body_path: docs/release-notes/${{ github.event.release.tag_name }}.md
-          files: |
-            out/*.apk
-            out/SHA256SUMS-android.txt
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          gh release upload "$TAG" out/*.apk out/SHA256SUMS-android.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > notes.md
+          if ! grep -q "Lockwell for Android" notes.md; then
+            { echo; echo "---"; echo; echo "## Lockwell for Android $VERSION"; echo; cat docs/release-notes/android-v2.0.0.md; } >> notes.md
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+          fi

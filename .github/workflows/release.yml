@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   release:
-    # Android releases (tags like android-v2.0.0) are built by android-release.yml.
+    # The Android APK is added to a release by android-release.yml (run by hand).
     if: ${{ !startsWith(github.event.release.tag_name, 'android-') }}
     runs-on: windows-latest
     steps:
