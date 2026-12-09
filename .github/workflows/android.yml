@@ -45,17 +45,11 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
 
       - name: Same version as the desktop app
-        # The Android build number (versionCode) is Tauri's usual number plus
-        # 1,000,000, so it stays above the 2.0.0 APK that was published once.
         run: |
           d=$(jq -r .version desktop/tauri.conf.json)
           m=$(jq -r .version mobile/tauri.conf.json)
-          code=$(jq -r .bundle.android.versionCode mobile/tauri.conf.json)
-          IFS=. read -r a b c <<< "$m"
-          want=$((1000000 + a * 1000000 + b * 1000 + c))
           test "$d" = "$m" || { echo "mobile/tauri.conf.json says $m, the desktop app is $d"; exit 1; }
-          test "$code" = "$want" || { echo "versionCode is $code, should be $want for $m"; exit 1; }
-          echo "Android $m, versionCode $code"
+          echo "Android and desktop: $m"
 
       - name: UI
         run: |
