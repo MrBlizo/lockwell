@@ -55,6 +55,11 @@ wait_for() {
       sleep 2
       continue
     fi
+    # Something else came to the front (the home screen recovering): bring Lockwell back.
+    if [ $((i % 5)) -eq 0 ] && ! adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | grep -q "$PKG"; then
+      adb shell am start -n "$PKG/${FRONT:-.MainActivity}" >/dev/null
+      sleep 2
+    fi
     # Below the visible part of the page? Scroll down a little every few tries.
     if [ $((i % 3)) -eq 0 ]; then
       size=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1)
@@ -112,6 +117,7 @@ echo "ok"
 
 echo "== autofill"
 adb shell settings put secure autofill_service $PKG/.LockwellAutofillService
+FRONT=.TestLoginActivity
 adb shell am start -n $PKG/.TestLoginActivity
 sleep 3
 tap "username field"
@@ -144,6 +150,7 @@ if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "the app crashed"; fi
 
 if [ -n "$RELEASE" ]; then
   echo "== release build (R8): start, create a vault, add a login"
+  FRONT=.MainActivity
   adb uninstall $PKG >/dev/null
   adb install "$RELEASE" || fail "install the release build"
   adb logcat -c
