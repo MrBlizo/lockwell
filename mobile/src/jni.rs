@@ -74,9 +74,16 @@ pub extern "system" fn Java_app_lockwell_android_Native_unlockKey(mut env: JNIEn
 }
 
 #[no_mangle]
-pub extern "system" fn Java_app_lockwell_android_Native_offer(mut env: JNIEnv, _c: JClass, package: JString, domain: JString) -> jstring {
+pub extern "system" fn Java_app_lockwell_android_Native_offer(
+    mut env: JNIEnv,
+    _c: JClass,
+    package: JString,
+    domain: JString,
+    from_play_store: jni::sys::jboolean,
+) -> jstring {
     let (p, d) = (text(&mut env, &package), text(&mut env, &domain));
-    answer(&mut env, move |_| core::get()?.read(|v| serde_json::to_value(autofill::offer(v, &p, &d)).map_err(core::err)))
+    let guess = from_play_store != 0;
+    answer(&mut env, move |_| core::get()?.read(|v| serde_json::to_value(autofill::offer(v, &p, &d, guess)).map_err(core::err)))
 }
 
 #[no_mangle]

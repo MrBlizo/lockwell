@@ -372,6 +372,11 @@ pub async fn open_autofill_settings<R: Runtime>(app: AppHandle<R>) -> Res<()> {
 }
 
 #[tauri::command]
+pub async fn open_chrome_autofill_settings<R: Runtime>(app: AppHandle<R>) -> Res<()> {
+    blocking(move || device::open_chrome_autofill_settings(&app)).await
+}
+
+#[tauri::command]
 pub async fn open_website<R: Runtime>(app: AppHandle<R>, url: String) -> Res<()> {
     use tauri_plugin_opener::OpenerExt;
     let parsed = url::Url::parse(&url).or_else(|_| url::Url::parse(&format!("https://{}", url.trim()))).map_err(|_| "That isn't a web address.".to_string())?;

@@ -239,6 +239,7 @@
 {:else}
   <Items
     {items}
+    chromeOff={status.autofill.enabled && status.autofill.chrome === false}
     {syncing}
     {syncProblem}
     onopen={(id) => push({ name: "item", id })}

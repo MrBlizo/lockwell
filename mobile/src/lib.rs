@@ -70,6 +70,7 @@ pub fn run() {
             commands::generate,
             commands::set_auto_lock,
             commands::open_autofill_settings,
+            commands::open_chrome_autofill_settings,
             commands::open_website,
             commands::onedrive_sign_in,
             commands::onedrive_files,

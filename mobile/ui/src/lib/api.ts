@@ -86,7 +86,7 @@ export interface Status {
   unlocked: boolean;
   biometric: { available: boolean; reason?: string | null };
   biometric_enabled: boolean;
-  autofill: { supported: boolean; enabled: boolean };
+  autofill: { supported: boolean; enabled: boolean; chrome?: boolean | null };
   onedrive: OneDriveStatus | null;
   onedrive_signed_in: boolean;
   auto_lock_minutes: number;
@@ -159,6 +159,7 @@ export const api = {
   generate: (request: GenerateRequest) => invoke<string>("generate", { request }),
   setAutoLock: (minutes: number) => invoke<void>("set_auto_lock", { minutes }),
   openAutofillSettings: () => invoke<void>("open_autofill_settings"),
+  openChromeAutofillSettings: () => invoke<void>("open_chrome_autofill_settings"),
   openWebsite: (url: string) => invoke<void>("open_website", { url }),
   oneDriveSignIn: () => invoke<void>("onedrive_sign_in"),
   oneDriveFiles: () => invoke<DriveFile[]>("onedrive_files"),

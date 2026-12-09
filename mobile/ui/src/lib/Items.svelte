@@ -1,10 +1,12 @@
 <script lang="ts">
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
-  import { kindIcon, kindLabel, type ItemKind, type ItemSummary } from "./api";
+  import { api, kindIcon, kindLabel, message, type ItemKind, type ItemSummary } from "./api";
+  import { show } from "./toast.svelte";
 
   let {
     items,
+    chromeOff,
     syncing,
     syncProblem,
     onopen,
@@ -15,6 +17,8 @@
     onsync,
   }: {
     items: ItemSummary[];
+    /** Autofill is on, but Chrome doesn't pass web pages to it yet. */
+    chromeOff: boolean;
     syncing: boolean;
     syncProblem: string;
     onopen: (id: string) => void;
@@ -84,6 +88,14 @@
       <button class="chip" class:on={filter === f.id} onclick={() => (filter = f.id)}>{f.label}</button>
     {/each}
   </div>
+  {#if chromeOff}
+    <div style="padding:0 16px">
+      <button class="banner tip" onclick={() => api.openChromeAutofillSettings().catch((e) => show(message(e), true))}>
+        <Icon name="browser" />
+        <span>To fill passwords in Chrome, turn on <b>Autofill using another service</b> in Chrome. Tap to open that setting.</span>
+      </button>
+    </div>
+  {/if}
   {#if syncProblem}
     <div style="padding:0 16px"><div class="banner"><Icon name="alert" /> <span>{syncProblem}</span></div></div>
   {/if}
@@ -151,6 +163,11 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .tip {
+    width: 100%;
+    text-align: left;
+    background: var(--accent-soft);
   }
   .star {
     color: #e5a019;
