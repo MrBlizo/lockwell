@@ -171,6 +171,7 @@ if [ -n "$RELEASE" ]; then
   type_text "Release"
   tap "Save"
   wait_for "Release" 30
+  tap "Back"
   tap "Settings"
   wait_for "Fingerprint unlock"
   wait_for "Fill passwords in apps and browsers"
