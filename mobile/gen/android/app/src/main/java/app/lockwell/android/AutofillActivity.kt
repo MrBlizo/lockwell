@@ -46,6 +46,7 @@ class AutofillActivity : AppCompatActivity() {
     const val USERNAMES = "usernames"
     const val PASSWORDS = "passwords"
     const val TOKEN = "token"
+    const val FROM_STORE = "from_store"
 
     private class ToSave(val packageName: String, val domain: String, val username: String, val password: String)
 
@@ -167,14 +168,14 @@ class AutofillActivity : AppCompatActivity() {
 
   // ---------------------------------------------------------------- fill
 
-  private class Choice(val id: String, val label: String, val matched: Boolean) {
+  private class Choice(val id: String, val label: String, val matched: Boolean, val exact: Boolean) {
     override fun toString() = label
   }
 
   private fun pick() {
     val pkg = intent.getStringExtra(PACKAGE) ?: ""
     val domain = intent.getStringExtra(DOMAIN) ?: ""
-    val offer = JSONObject(Native.offer(pkg, domain))
+    val offer = JSONObject(Native.offer(pkg, domain, intent.getBooleanExtra(FROM_STORE, false)))
     if (offer.has("error")) {
       Toast.makeText(this, offer.getString("error"), Toast.LENGTH_LONG).show()
       return cancel()
@@ -195,7 +196,7 @@ class AutofillActivity : AppCompatActivity() {
       for (i in 0 until arr.length()) {
         val c = arr.getJSONObject(i)
         val user = text(c, "username")
-        choices.add(Choice(c.getString("id"), if (user.isEmpty()) c.getString("title") else "${c.getString("title")}\n$user", matched))
+        choices.add(Choice(c.getString("id"), if (user.isEmpty()) c.getString("title") else "${c.getString("title")}\n$user", matched, c.optBoolean("exact")))
       }
     }
     add(offer.optJSONArray("matches"), true)
@@ -205,7 +206,13 @@ class AutofillActivity : AppCompatActivity() {
       return cancel()
     }
     val matchedCount = choices.count { it.matched }
-    val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, choices.toMutableList())
+    // One login that certainly belongs here: fill it without asking.
+    val certain = choices.filter { it.exact }
+    if (certain.size == 1) return fill(certain[0], pkg, domain)
+    // Some matches: show only those, with a way to the rest.
+    val others = Choice("", "Other logins…", false, false)
+    val first = if (matchedCount > 0) choices.filter { it.matched } + others else choices
+    val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, first.toMutableList())
     val list = ListView(this).apply { this.adapter = adapter }
     val search = EditText(this).apply {
       hint = "Search logins"
@@ -230,7 +237,7 @@ class AutofillActivity : AppCompatActivity() {
           setPadding(0, 0, 0, pad / 2)
         })
       }
-      if (choices.size > 6) addView(search)
+      if (matchedCount == 0 && choices.size > 6) addView(search)
       addView(list)
     }
     dialog = MaterialAlertDialogBuilder(this)
@@ -241,6 +248,13 @@ class AutofillActivity : AppCompatActivity() {
       .show()
     list.setOnItemClickListener { _, _, position, _ ->
       val c = adapter.getItem(position) ?: return@setOnItemClickListener
+      if (c.id.isEmpty()) {
+        // "Other logins…": the whole list, with search.
+        adapter.clear()
+        adapter.addAll(choices)
+        if (search.parent == null) (list.parent as LinearLayout).addView(search, 0)
+        return@setOnItemClickListener
+      }
       dialog?.setOnCancelListener(null)
       dialog?.dismiss()
       fill(c, pkg, domain)
@@ -258,7 +272,8 @@ class AutofillActivity : AppCompatActivity() {
       Toast.makeText(this, creds.getString("error"), Toast.LENGTH_LONG).show()
       return cancel()
     }
-    if (!choice.matched && domain.isEmpty()) Native.remember(choice.id, pkg)
+    // Picked for this app (not certain before): suggest it here next time.
+    if (!choice.exact && domain.isEmpty()) Native.remember(choice.id, pkg)
     val shown = LockwellAutofillService.presentation(packageName, choice.label.substringBefore('\n'))
     val dataset = Dataset.Builder(shown)
     var any = false

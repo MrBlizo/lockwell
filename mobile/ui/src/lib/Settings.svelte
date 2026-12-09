@@ -39,6 +39,15 @@
     onchanged();
   }
 
+  async function chrome() {
+    try {
+      await api.openChromeAutofillSettings();
+      setTimeout(onchanged, 2000);
+    } catch (e) {
+      show(message(e), true);
+    }
+  }
+
   async function signIn() {
     try {
       await api.oneDriveSignIn();
@@ -96,8 +105,23 @@
         </div>
         <Icon name="chevron-right" />
       </button>
+      {#if status.autofill.chrome != null}
+        <button class="row" onclick={chrome}>
+          <Icon name="browser" size={22} />
+          <div class="grow">
+            <div>Fill in Chrome</div>
+            <div class="sub">
+              {#if status.autofill.chrome}On{:else}Off: tap, then choose “Autofill using another service”{/if}
+            </div>
+          </div>
+          <Icon name="chevron-right" />
+        </button>
+      {/if}
     </div>
-    <p class="note">Tap “Fill with Lockwell” above a login form. Lockwell also offers to save logins you type.</p>
+    <p class="note">
+      Your logins appear above the login form. When Lockwell is locked, tap “Fill with Lockwell” and unlock. Lockwell also offers to save
+      logins you type.
+    </p>
 
     <div class="section-title">OneDrive</div>
     <div class="card">

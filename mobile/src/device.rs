@@ -21,6 +21,9 @@ pub struct Biometric {
 pub struct Autofill {
     pub supported: bool,
     pub enabled: bool,
+    /// Chrome's "Autofill using another service" (None: no Chrome, or too old to say).
+    #[serde(default)]
+    pub chrome: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -90,6 +93,10 @@ pub fn autofill<R: Runtime>(app: &AppHandle<R>) -> Autofill {
 
 pub fn open_autofill_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
     run::<R, serde_json::Value>(app, "openAutofillSettings", ()).map(|_| ())
+}
+
+pub fn open_chrome_autofill_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
+    run::<R, serde_json::Value>(app, "openChromeAutofillSettings", ()).map(|_| ())
 }
 
 /// The plugin, registered with the app.

@@ -10,8 +10,25 @@ object Native {
   @JvmStatic external fun state(): String
   @JvmStatic external fun unlockPassword(password: String): String
   @JvmStatic external fun unlockKey(key: ByteArray): String
-  @JvmStatic external fun offer(packageName: String, webDomain: String): String
+  /** [fromPlayStore]: the app may be matched to website logins by its name. */
+  @JvmStatic external fun offer(packageName: String, webDomain: String, fromPlayStore: Boolean): String
   @JvmStatic external fun credentials(id: String): String
   @JvmStatic external fun remember(id: String, packageName: String): String
   @JvmStatic external fun saveLogin(packageName: String, webDomain: String, username: String, password: String): String
+}
+
+/** Whether [pkg] was installed from an app store that checks who publishes under a name. */
+fun installedFromStore(context: android.content.Context, pkg: String): Boolean {
+  if (pkg.isEmpty()) return false
+  val stores = setOf("com.android.vending", "com.sec.android.app.samsungapps")
+  return try {
+    val installer = if (android.os.Build.VERSION.SDK_INT >= 30) {
+      context.packageManager.getInstallSourceInfo(pkg).installingPackageName
+    } else {
+      @Suppress("DEPRECATION") context.packageManager.getInstallerPackageName(pkg)
+    }
+    installer in stores
+  } catch (_: Exception) {
+    false
+  }
 }

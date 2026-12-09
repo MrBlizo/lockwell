@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -40,6 +41,8 @@ class CopyArgs {
 }
 
 /** What the Rust side asks of Android (mobile/src/device.rs). */
+private const val CHROME = "com.android.chrome"
+
 @TauriPlugin
 class LockwellPlugin(private val activity: Activity) : Plugin(activity) {
   private val handler = Handler(Looper.getMainLooper())
@@ -124,7 +127,42 @@ class LockwellPlugin(private val activity: Activity) : Plugin(activity) {
     invoke.resolve(JSObject().apply {
       put("supported", afm != null && afm.isAutofillSupported)
       put("enabled", afm != null && afm.hasEnabledAutofillServices())
+      // Chrome's "Autofill using another service": 1 on, 0 off, absent when
+      // Chrome isn't installed or too old to say.
+      chromeThirdPartyMode()?.let { put("chrome", it) }
     })
+  }
+
+  /** Whether Chrome passes web forms to Android autofill (Chrome 135 and later). */
+  private fun chromeThirdPartyMode(): Boolean? {
+    val uri = Uri.Builder()
+      .scheme(ContentResolver.SCHEME_CONTENT)
+      .authority("$CHROME.AutofillThirdPartyModeContentProvider")
+      .path("autofill_third_party_mode")
+      .build()
+    return try {
+      activity.contentResolver.query(uri, arrayOf("autofill_third_party_state"), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getInt(0) == 1 else null
+      }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  /** Chrome's settings page with "Autofill using another service". */
+  @Command
+  fun openChromeAutofillSettings(invoke: Invoke) {
+    val intent = Intent(Intent.ACTION_APPLICATION_PREFERENCES)
+      .addCategory(Intent.CATEGORY_DEFAULT)
+      .addCategory(Intent.CATEGORY_APP_BROWSER)
+      .addCategory(Intent.CATEGORY_PREFERENCE)
+      .setPackage(CHROME)
+    try {
+      activity.startActivity(intent)
+      invoke.resolve()
+    } catch (_: Exception) {
+      invoke.reject("Open Chrome, tap ⋮ → Settings → Autofill services, and choose “Autofill using another service”.")
+    }
   }
 
   @Command

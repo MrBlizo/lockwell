@@ -83,9 +83,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.release }}
         run: |
+          # Replace any earlier Android APK in that release.
+          for old in $(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | grep '_android\.apk$' || true); do
+            [ "$old" = "Lockwell_${VERSION}_android.apk" ] || gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" --yes
+          done
           gh release upload "$TAG" out/*.apk out/SHA256SUMS-android.txt --clobber --repo "$GITHUB_REPOSITORY"
+          # The release notes: the Windows part as it is, then this Android section (replacing an earlier one).
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body > notes.md
-          if ! grep -q "Lockwell for Android" notes.md; then
-            { echo; echo "---"; echo; echo "## Lockwell for Android $VERSION"; echo; cat docs/release-notes/android-v2.0.0.md; } >> notes.md
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
-          fi
+          python3 - "$VERSION" <<'PY'
+          import re, sys
+          v = sys.argv[1]
+          notes = open("notes.md").read()
+          notes = re.split(r"\n+(?:---\n+)?## Lockwell for Android", notes)[0].rstrip()
+          android = open("docs/release-notes/android.md").read().replace("{VERSION}", v)
+          open("notes.md", "w").write(f"{notes}\n\n---\n\n## Lockwell for Android {v}\n\n{android}")
+          PY
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md

@@ -6,6 +6,11 @@
 //! by an `androidapp://<package>` address on the login, which Lockwell adds
 //! when the person picks a login for that app once ("remember").
 //!
+//! An app installed from the Play Store can also be matched by its name: the
+//! package `com.instagram.android` suggests logins for `instagram.com`. Apps
+//! installed some other way (which could pick any name) only get logins the
+//! person picked for them before.
+//!
 //! A page whose address imitates a site the person has a login for gets a
 //! warning, and no suggestions.
 
@@ -46,6 +51,9 @@ pub struct Candidate {
     pub username: String,
     /// Shown on top: the login belongs to this site or app.
     pub matched: bool,
+    /// Matched for certain (the website, or an app picked for this login
+    /// before), not only guessed from the app's name.
+    pub exact: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -65,8 +73,32 @@ fn is_login(i: &Item) -> bool {
         && (!i.field_value("username").is_empty() || i.primary_secret().is_some_and(|f| !f.value.is_empty()))
 }
 
-fn candidate(i: &Item, matched: bool) -> Candidate {
-    Candidate { id: i.id.clone(), title: i.title.clone(), username: i.field_value("username").to_string(), matched }
+fn candidate(i: &Item, matched: bool, exact: bool) -> Candidate {
+    Candidate { id: i.id.clone(), title: i.title.clone(), username: i.field_value("username").to_string(), matched, exact }
+}
+
+/// Words in package names that say nothing about the service.
+const GENERIC: &[&str] = &[
+    "com", "org", "net", "app", "apps", "android", "mobile", "client", "www", "io", "co", "uk", "de", "fr", "es", "it",
+    "nl", "in", "us", "ma", "lite", "beta", "free", "pro", "plus", "main", "official", "prod", "release",
+];
+
+/// The distinctive words of a package name ("com.instagram.android" → ["instagram"]).
+fn package_words(package: &str) -> Vec<String> {
+    package
+        .split(|c: char| c == '.' || c == '_')
+        .map(str::to_ascii_lowercase)
+        .filter(|w| w.len() >= 3 && !GENERIC.contains(&w.as_str()))
+        .collect()
+}
+
+/// Whether a saved website plausibly belongs to the app `package`: the name of
+/// its site ("instagram" in www.instagram.com) is one of the package's words.
+fn site_fits_app(url: &str, words: &[String]) -> bool {
+    let Some(o) = matching::parse(url) else { return false };
+    let site = matching::site(&o.host);
+    let name = site.split('.').next().unwrap_or("").to_ascii_lowercase();
+    name.len() >= 3 && words.iter().any(|w| *w == name)
 }
 
 fn clean_domain(d: &str) -> String {
@@ -81,11 +113,13 @@ fn app_url(package: &str) -> String {
     format!("{APP_SCHEME}{package}")
 }
 
-/// The logins to offer for `package` / `web_domain`.
-pub fn offer(v: &Vault, package: &str, web_domain: &str) -> Offer {
+/// The logins to offer for `package` / `web_domain`. `guess_apps` allows
+/// matching an app by its name (only for apps from the Play Store).
+pub fn offer(v: &Vault, package: &str, web_domain: &str, guess_apps: bool) -> Offer {
     let domain = clean_domain(web_domain);
     let logins: Vec<&Item> = v.active_items().filter(|i| is_login(i)).collect();
-    let mut matches: Vec<(Match, &Item)> = Vec::new();
+    // (how well, certain, item)
+    let mut matches: Vec<(Match, bool, &Item)> = Vec::new();
     let target;
     let mut warning = None;
     if !domain.is_empty() {
@@ -94,7 +128,7 @@ pub fn offer(v: &Vault, package: &str, web_domain: &str) -> Offer {
         for i in &logins {
             let urls = i.urls();
             if let Some(m) = matching::best_match(urls.iter().map(String::as_str), &page) {
-                matches.push((m, i));
+                matches.push((m, true, i));
             }
         }
         if matches.is_empty() {
@@ -108,21 +142,25 @@ pub fn offer(v: &Vault, package: &str, web_domain: &str) -> Offer {
     } else {
         target = package.to_string();
         let want = app_url(package);
+        let words = if guess_apps && !is_browser(package) { package_words(package) } else { Vec::new() };
         for i in &logins {
-            if i.urls().iter().any(|u| u.eq_ignore_ascii_case(&want)) {
-                matches.push((Match::Exact, i));
+            let urls = i.urls();
+            if urls.iter().any(|u| u.eq_ignore_ascii_case(&want)) {
+                matches.push((Match::Exact, true, i));
+            } else if !words.is_empty() && urls.iter().any(|u| site_fits_app(u, &words)) {
+                matches.push((Match::SameSite, false, i));
             }
         }
     }
-    matches.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.updated.cmp(&a.1.updated)));
-    let matched_ids: std::collections::HashSet<&str> = matches.iter().map(|(_, i)| i.id.as_str()).collect();
+    matches.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.cmp(&a.0)).then_with(|| b.2.updated.cmp(&a.2.updated)));
+    let matched_ids: std::collections::HashSet<&str> = matches.iter().map(|(_, _, i)| i.id.as_str()).collect();
     let mut others: Vec<Candidate> = if warning.is_some() {
         Vec::new()
     } else {
-        logins.iter().filter(|i| !matched_ids.contains(i.id.as_str())).map(|i| candidate(i, false)).collect()
+        logins.iter().filter(|i| !matched_ids.contains(i.id.as_str())).map(|i| candidate(i, false, false)).collect()
     };
     others.sort_by_key(|c| c.title.to_lowercase());
-    Offer { target, matches: matches.into_iter().map(|(_, i)| candidate(i, true)).collect(), others, warning }
+    Offer { target, matches: matches.into_iter().map(|(_, exact, i)| candidate(i, true, exact)).collect(), others, warning }
 }
 
 /// What gets filled for one login.
@@ -169,7 +207,7 @@ pub fn save_login(v: &mut Vault, package: &str, web_domain: &str, username: &str
     if password.is_empty() {
         return Err("There's no password to save.".into());
     }
-    let offer = offer(v, package, web_domain);
+    let offer = offer(v, package, web_domain, false);
     if offer.warning.is_some() {
         return Err("This page looks like a fake of a site you have a login for, so Lockwell won't save it.".into());
     }
@@ -253,17 +291,17 @@ mod tests {
     #[test]
     fn websites_match_by_site_and_fakes_get_a_warning() {
         let v = vault();
-        let o = offer(&v, "com.android.chrome", "PayPal.com.");
+        let o = offer(&v, "com.android.chrome", "PayPal.com.", true);
         assert_eq!(o.matches.len(), 1);
         assert_eq!(o.matches[0].title, "PayPal");
         assert_eq!(o.others.len(), 1);
         assert!(o.warning.is_none());
 
-        let fake = offer(&v, "com.android.chrome", "paypa1.com");
+        let fake = offer(&v, "com.android.chrome", "paypa1.com", true);
         assert!(fake.matches.is_empty() && fake.others.is_empty());
         assert!(fake.warning.unwrap().contains("paypal.com"));
 
-        let other = offer(&v, "com.android.chrome", "news.example.org");
+        let other = offer(&v, "com.android.chrome", "news.example.org", true);
         assert!(other.matches.is_empty() && other.warning.is_none());
         assert_eq!(other.others.len(), 2);
     }
@@ -272,16 +310,36 @@ mod tests {
     fn apps_match_once_remembered() {
         let mut v = vault();
         let mail = v.active_items().find(|i| i.title == "Mail").unwrap().id.clone();
-        assert!(offer(&v, "com.example.mail", "").matches.is_empty());
+        assert!(offer(&v, "com.example.mail", "", false).matches.is_empty());
         assert!(remember_app(&mut v, &mail, "com.example.mail").unwrap());
         assert!(!remember_app(&mut v, &mail, "com.example.mail").unwrap());
         assert!(!remember_app(&mut v, &mail, "com.android.chrome").unwrap());
-        let o = offer(&v, "com.example.mail", "");
+        let o = offer(&v, "com.example.mail", "", false);
         assert_eq!(o.matches.len(), 1);
         let c = credentials(&v, &o.matches[0].id).unwrap();
         assert_eq!((c.username.as_str(), c.password.as_str()), ("sam@example.com", "mail"));
         // The app address doesn't make it match websites.
-        assert!(offer(&v, "com.android.chrome", "example.mail").matches.is_empty());
+        assert!(offer(&v, "com.android.chrome", "example.mail", true).matches.is_empty());
+    }
+
+    #[test]
+    fn play_store_apps_are_matched_by_name() {
+        let v = vault();
+        // com.paypal.android.p2pmobile → www.paypal.com
+        let o = offer(&v, "com.paypal.android.p2pmobile", "", true);
+        assert_eq!(o.matches.len(), 1);
+        assert_eq!(o.matches[0].title, "PayPal");
+        assert!(!o.matches[0].exact);
+        // Not for apps from elsewhere, and not for words that say nothing.
+        assert!(offer(&v, "com.paypal.android.p2pmobile", "", false).matches.is_empty());
+        assert!(offer(&v, "com.android.mail", "", true).matches.is_empty());
+        assert!(offer(&v, "com.notpaypal.app", "", true).matches.is_empty());
+        // A login picked for the app before comes first and is certain.
+        let mut v = v;
+        let mail = v.active_items().find(|i| i.title == "Mail").unwrap().id.clone();
+        remember_app(&mut v, &mail, "com.paypal.android.p2pmobile").unwrap();
+        let o = offer(&v, "com.paypal.android.p2pmobile", "", true);
+        assert_eq!(o.matches.iter().map(|c| (c.title.as_str(), c.exact)).collect::<Vec<_>>(), vec![("Mail", true), ("PayPal", false)]);
     }
 
     #[test]
@@ -298,7 +356,7 @@ mod tests {
         let item = v.item(&id).unwrap();
         assert_eq!(item.title, "Chat");
         assert_eq!(item.urls(), vec!["androidapp://com.example.chat"]);
-        assert_eq!(offer(&v, "com.example.chat", "").matches.len(), 1);
+        assert_eq!(offer(&v, "com.example.chat", "", false).matches.len(), 1);
 
         assert!(save_login(&mut v, "com.android.chrome", "paypa1.com", "sam", "x").is_err());
         assert!(save_login(&mut v, "com.android.chrome", "a.example.org", "sam", "").is_err());

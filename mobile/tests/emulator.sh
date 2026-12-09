@@ -129,23 +129,39 @@ sleep 2
 [ -n "$(dump | grep -o 'text="sam@example.com"')" ] || fail "the username wasn't filled"
 echo "ok: filled"
 
-echo "== autofill remembers the app"
+echo "== unlocked: the remembered login is offered right above the field"
+adb shell am force-stop $PKG
+adb shell am start -n $PKG/.MainActivity
+sleep 4
+wait_for "Unlock Lockwell" 30
+tap "class:android.widget.EditText#1"
+type_text "$PW"
+tap "Unlock"
+wait_for "TestApp" 60
+adb shell am start -n $PKG/.TestLoginActivity
+sleep 3
+tap "username field"
+tap "sam@example.com" 20
+sleep 2
+[ -n "$(dump | grep -o 'text="sam@example.com"')" ] || fail "the one-tap suggestion didn't fill"
+echo "ok: one tap"
+
+echo "== locked: unlock, and the one login for this app fills by itself"
 adb shell am force-stop $PKG
 adb shell am start -n $PKG/.TestLoginActivity
 sleep 3
 tap "username field"
 tap "Fill with Lockwell" 20
-# The app process was restarted, so Lockwell asks for the master password.
 wait_for "Unlock Lockwell" 20
 tap "class:android.widget.EditText"
 type_text "$PW"
 tap "Unlock"
-wait_for "TestApp" 60
-[ -z "$(find_node 'Pick one')" ] || fail "the login wasn't remembered for this app"
-tap "TestApp"
-sleep 2
-[ -n "$(dump | grep -o 'text="sam@example.com"')" ] || fail "the username wasn't filled after unlocking"
-echo "ok: remembered and filled after unlocking"
+for _ in $(seq 1 30); do
+  dump | grep -q 'text="sam@example.com"' && break
+  sleep 1
+done
+[ -n "$(dump | grep -o 'text="sam@example.com"')" ] || fail "the login wasn't filled after unlocking"
+echo "ok: filled after unlocking, no list"
 
 if adb logcat -d | grep -q "FATAL EXCEPTION"; then fail "the app crashed"; fi
 
