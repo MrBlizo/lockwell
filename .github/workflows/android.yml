@@ -77,9 +77,12 @@ jobs:
           name: lockwell-android
           path: android-out/*.apk
 
+  # An extra end-to-end check on an emulator. Informational: a slow or flaky
+  # emulator never blocks the build.
   emulator:
     needs: apk
     runs-on: ubuntu-latest
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

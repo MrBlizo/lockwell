@@ -83,7 +83,7 @@ type_text() {
 
 # No on-screen keyboard: typed keys go straight to the focused field, and
 # nothing covers the next one.
-for ime in $(adb shell ime list -s); do adb shell ime disable "$ime" >/dev/null; done
+for ime in $(adb shell ime list -s | tr -d '\r'); do adb shell ime disable "$ime" >/dev/null; done
 adb install -r "$APK" || fail "install"
 # Let the freshly booted emulator settle before starting.
 sleep 20
