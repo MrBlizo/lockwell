@@ -152,7 +152,7 @@ pub fn status(error: Option<String>) -> BridgeStatus {
 #[cfg(windows)]
 pub fn register() -> Result<(), String> {
     let host = browser_host().ok_or(if crate::packaged::is_packaged() {
-        "Windows hasn't created Lockwell's browser alias. In Windows Settings → Apps → Advanced app settings → App execution aliases, turn on \"Lockwell browser bridge\", then try again."
+        "Windows hasn't created Lockwell's browser alias. In Windows Settings → Apps → Advanced app settings → App execution aliases, turn on lockwell-host.exe for Lockwell, then try again."
     } else {
         "lockwell-host.exe wasn't found next to Lockwell. Reinstall Lockwell."
     })?;

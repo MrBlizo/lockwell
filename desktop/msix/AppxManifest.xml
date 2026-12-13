@@ -11,7 +11,7 @@
   browsers through reg.exe (see desktop/src/packaged.rs).
 
   Browsers can't start lockwell-host.exe inside C:\Program Files\WindowsApps
-  directly, so a second, hidden entry gives it an app execution alias
+  directly, so the app's entry also gives it an app execution alias
   (%LOCALAPPDATA%\Microsoft\WindowsApps\lockwell-host.exe), which the browser
   manifest names instead (see desktop/src/browsers.rs).
 -->
@@ -54,19 +54,9 @@
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square310x310Logo="Assets\Square310x310Logo.png" Square71x71Logo="Assets\Square71x71Logo.png" ShortName="Lockwell" />
       </uap:VisualElements>
-    </Application>
-    <!-- The browser bridge: started by browsers through its alias, never shown in Start. -->
-    <Application Id="LockwellHost" Executable="lockwell-host.exe" EntryPoint="Windows.FullTrustApplication"
-      desktop4:SupportsMultipleInstances="true" desktop4:Subsystem="console">
-      <uap:VisualElements
-        DisplayName="Lockwell browser bridge"
-        Description="Connects the Lockwell browser extension to Lockwell."
-        BackgroundColor="transparent"
-        AppListEntry="none"
-        Square150x150Logo="Assets\Square150x150Logo.png"
-        Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>
-        <uap5:Extension Category="windows.appExecutionAlias">
+        <!-- The browser bridge gets an alias that browsers can start (see the note above). -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="lockwell-host.exe" EntryPoint="Windows.FullTrustApplication">
           <uap5:AppExecutionAlias desktop4:Subsystem="console">
             <uap5:ExecutionAlias Alias="lockwell-host.exe" />
           </uap5:AppExecutionAlias>
