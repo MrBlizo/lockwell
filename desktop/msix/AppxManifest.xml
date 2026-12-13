@@ -9,13 +9,20 @@
   No restricted capabilities besides runFullTrust: Lockwell keeps its data and
   browser files outside the package's redirected folders and registers with
   browsers through reg.exe (see desktop/src/packaged.rs).
+
+  Browsers can't start lockwell-host.exe inside C:\Program Files\WindowsApps
+  directly, so a second, hidden entry gives it an app execution alias
+  (%LOCALAPPDATA%\Microsoft\WindowsApps\lockwell-host.exe), which the browser
+  manifest names instead (see desktop/src/browsers.rs).
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-  IgnorableNamespaces="uap rescap desktop">
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  IgnorableNamespaces="uap rescap uap5 desktop desktop4">
 
   <Identity
     Name="IbrahimOulkhir.Lockwell"
@@ -53,6 +60,24 @@
         <desktop:Extension Category="windows.startupTask" Executable="lockwell.exe" EntryPoint="Windows.FullTrustApplication">
           <desktop:StartupTask TaskId="LockwellStartup" Enabled="false" DisplayName="Lockwell" />
         </desktop:Extension>
+      </Extensions>
+    </Application>
+    <!-- The browser bridge: started by browsers through its alias, never shown in Start. -->
+    <Application Id="LockwellHost" Executable="lockwell-host.exe" EntryPoint="Windows.FullTrustApplication"
+      desktop4:SupportsMultipleInstances="true" desktop4:Subsystem="console">
+      <uap:VisualElements
+        DisplayName="Lockwell browser bridge"
+        Description="Connects the Lockwell browser extension to Lockwell."
+        BackgroundColor="transparent"
+        AppListEntry="none"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <uap5:Extension Category="windows.appExecutionAlias">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="lockwell-host.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
       </Extensions>
     </Application>
   </Applications>

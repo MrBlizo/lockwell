@@ -37,6 +37,26 @@ pub fn host_path() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
+/// The Store version's alias for the host: %LOCALAPPDATA%\Microsoft\WindowsApps\lockwell-host.exe.
+/// Windows creates it from the package's `windows.appExecutionAlias`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn alias_path() -> Option<PathBuf> {
+    let base = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    Some(base.join("Microsoft").join("WindowsApps").join("lockwell-host.exe"))
+}
+
+/// The program browsers should start. The Store version's own copy lives in
+/// C:\Program Files\WindowsApps, which Windows doesn't let other programs
+/// start directly, so browsers start it through its alias instead.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn browser_host() -> Option<PathBuf> {
+    if crate::packaged::is_packaged() {
+        // The alias is a special link: check that it is there without following it.
+        return alias_path().filter(|p| std::fs::symlink_metadata(p).is_ok());
+    }
+    host_path()
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 fn manifest_path() -> PathBuf {
     if crate::packaged::is_packaged() {
@@ -116,7 +136,7 @@ pub fn status(error: Option<String>) -> BridgeStatus {
     let manifest = manifest_path().display().to_string();
     BridgeStatus {
         supported: true,
-        host_found: host_path().is_some(),
+        host_found: browser_host().is_some(),
         browsers: BROWSERS
             .iter()
             .map(|(name, key)| BrowserStatus {
@@ -131,7 +151,11 @@ pub fn status(error: Option<String>) -> BridgeStatus {
 
 #[cfg(windows)]
 pub fn register() -> Result<(), String> {
-    let host = host_path().ok_or("lockwell-host.exe wasn't found next to Lockwell. Reinstall Lockwell.")?;
+    let host = browser_host().ok_or(if crate::packaged::is_packaged() {
+        "Windows hasn't created Lockwell's browser alias. In Windows Settings → Apps → Advanced app settings → App execution aliases, turn on \"Lockwell browser bridge\", then try again."
+    } else {
+        "lockwell-host.exe wasn't found next to Lockwell. Reinstall Lockwell."
+    })?;
     let manifest = manifest_path();
     crate::store::write_atomic(&manifest, manifest_json(&host).as_bytes()).map_err(|e| format!("Couldn't write the browser manifest: {e}"))?;
     if crate::packaged::is_packaged() {
@@ -165,10 +189,10 @@ pub fn unregister() {
 }
 
 /// Rewrite the browser manifest if Lockwell is registered, so it names the
-/// host in Lockwell's current folder (a Store update moves it).
+/// host Lockwell has now (in its current folder, or the Store version's alias).
 pub fn refresh_manifest() {
     let manifest = manifest_path();
-    if let (true, Some(host)) = (manifest.exists(), host_path()) {
+    if let (true, Some(host)) = (manifest.exists(), browser_host()) {
         let json = manifest_json(&host);
         if std::fs::read_to_string(&manifest).ok().as_deref() != Some(json.as_str()) {
             let _ = crate::store::write_atomic(&manifest, json.as_bytes());

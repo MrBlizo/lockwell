@@ -30,8 +30,24 @@ fn launch() -> Response {
     };
     match std::process::Command::new(&exe).creation_flags(DETACHED_PROCESS).spawn() {
         Ok(_) => Response::Launched,
-        Err(e) => Response::error(ErrorCode::Internal, format!("Couldn't start Lockwell: {e}")),
+        // The Store version: start the app the way the Start menu does.
+        Err(e) => match store_app_id(&exe).map(|id| std::process::Command::new("explorer.exe").arg(format!("shell:AppsFolder\\{id}")).spawn()) {
+            Some(Ok(_)) => Response::Launched,
+            _ => Response::error(ErrorCode::Internal, format!("Couldn't start Lockwell: {e}")),
+        },
     }
+}
+
+/// "Name_PublisherId!Lockwell" when `exe` is in a Store package folder
+/// ("…\WindowsApps\Name_Version_Arch__PublisherId\lockwell.exe").
+#[cfg_attr(not(windows), allow(dead_code))]
+fn store_app_id(exe: &std::path::Path) -> Option<String> {
+    // Split by hand: the tests run on Linux too, where "\\" isn't a separator.
+    let path = exe.to_str()?;
+    let folder = path.rsplit(['\\', '/']).nth(1)?;
+    let (head, publisher) = folder.rsplit_once("__")?;
+    let name = head.split('_').next().filter(|n| !n.is_empty())?;
+    (!publisher.is_empty()).then(|| format!("{name}_{publisher}!Lockwell"))
 }
 
 #[cfg(not(windows))]
@@ -91,5 +107,17 @@ fn main() {
         if reply(&mut out, &r).is_err() {
             break;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    #[test]
+    fn store_app_id_from_the_package_folder() {
+        let exe = Path::new(r"C:\Program Files\WindowsApps\IbrahimOulkhir.Lockwell_1.4.2.0_x64__abc123xyz\lockwell.exe");
+        assert_eq!(super::store_app_id(exe).as_deref(), Some("IbrahimOulkhir.Lockwell_abc123xyz!Lockwell"));
+        assert_eq!(super::store_app_id(Path::new(r"C:\Program Files\Lockwell\lockwell.exe")), None);
     }
 }
