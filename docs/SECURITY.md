@@ -357,8 +357,8 @@ deletes on uninstall and that browsers can't see, so when Lockwell detects it is
   The manifest path passed to it is refused if it contains quotes, `%` or line breaks;
 * the browser manifest names the host's app execution alias,
   `%LOCALAPPDATA%\Microsoft\WindowsApps\lockwell-host.exe`, not the host itself: Windows doesn't let
-  other programs start files inside `C:\Program Files\WindowsApps` directly. The alias comes from a
-  second, hidden entry in the package (`LockwellHost`, no Start menu tile). The process it starts is
+  other programs start files inside `C:\Program Files\WindowsApps` directly. The alias is declared
+  on the app's own entry in the package (a hidden second entry needs a Store waiver). The process it starts is
   still the packaged `lockwell-host.exe`, so the named-pipe checks on both sides (section 8) are
   unchanged. If the host has to start Lockwell and can't run `lockwell.exe` directly, it asks the
   shell to open the app (`shell:AppsFolder\…!Lockwell`);
