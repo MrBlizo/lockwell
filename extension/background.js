@@ -215,6 +215,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return native({ type: "pair", client: browserName() });
       case "launch":
         return native({ type: "launch" });
+      case "unlock":
+        return native({ type: "unlock" });
       case "generate":
         return native({ type: "generate" });
       case "matches": {
@@ -325,6 +327,15 @@ chrome.commands.onCommand.addListener(async (command) => {
   const tab = await activeTab();
   const origin = tab && originOf(tab.url);
   if (!origin) return;
-  const r = await native({ type: "matches", origin });
+  let r = await native({ type: "matches", origin });
+  // Locked: bring up Lockwell's unlock, then fill once it's unlocked (up to two minutes).
+  if (r.type === "error" && r.code === "locked") {
+    const u = await native({ type: "unlock" });
+    if (u.type !== "status") return;
+    for (let i = 0; i < 150 && r.type === "error" && r.code === "locked"; i++) {
+      await new Promise((ok) => setTimeout(ok, 800));
+      r = await native({ type: "matches", origin });
+    }
+  }
   if (r.type === "matches" && r.items.length) await fillInto(tab.id, origin, r.items[0].id);
 });

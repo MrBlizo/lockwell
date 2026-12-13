@@ -44,6 +44,8 @@ pub enum Notice {
     /// Copy this to the clipboard the way the app does (kept out of clipboard
     /// history and cloud clipboard, cleared after the set time).
     CopySecret(Zeroizing<String>),
+    /// A paired browser asked to unlock: show the unlock screen.
+    ShowUnlock,
 }
 
 const PENDING_SECS: u64 = 180;
@@ -115,6 +117,12 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
         }
         req => {
             touch(st, paired.unwrap_or(0));
+            if matches!(req, Request::Unlock) {
+                if !st.is_unlocked() {
+                    notify(Notice::ShowUnlock);
+                }
+                return Response::Status { state: state_of(st), paired: true, extension_version: Some(crate::extension::bundled_version()) };
+            }
             if !st.is_unlocked() {
                 return Response::error(ErrorCode::Locked, "Lockwell is locked. Unlock it to fill passwords.");
             }
@@ -156,7 +164,7 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
                 Request::PasskeyGet { origin, rp_id, credential_id, challenge } => {
                     passkey_get(st, &origin, rp_id.as_deref(), &credential_id, &challenge)
                 }
-                Request::Status | Request::Pair { .. } | Request::Launch => unreachable!(),
+                Request::Status | Request::Pair { .. } | Request::Launch | Request::Unlock => unreachable!(),
             }
         }
     }
@@ -597,6 +605,7 @@ mod tests {
                 Notice::PairRequest(p) => format!("pair:{}", p.id),
                 Notice::VaultChanged => "changed".into(),
                 Notice::CopySecret(_) => "copied".into(),
+                Notice::ShowUnlock => "unlock".into(),
             })
         })
     }
@@ -673,6 +682,25 @@ mod tests {
         let n = RefCell::new(vec![]);
         let r = send(&st, Some(&key), Request::Matches { origin: "https://login.example.com".into() }, &n);
         assert!(matches!(r, Response::Error { code: ErrorCode::Locked, .. }));
+    }
+
+    #[test]
+    fn unlock_shows_the_unlock_screen_for_paired_browsers_only() {
+        let key = [8u8; 32];
+        let st = paired_state(&key);
+        let n = RefCell::new(vec![]);
+        // Unlocked: nothing to show.
+        let r = send(&st, Some(&key), Request::Unlock, &n);
+        assert!(matches!(r, Response::Status { state: BridgeState::Unlocked, paired: true, .. }));
+        assert!(n.borrow().is_empty());
+        st.lock_now();
+        let r = send(&st, Some(&key), Request::Unlock, &n);
+        assert!(matches!(r, Response::Status { ref state, paired: true, .. } if *state != BridgeState::Unlocked));
+        assert_eq!(*n.borrow(), vec!["unlock".to_string()]);
+        // Another browser can't bring Lockwell up.
+        let r = send(&st, Some(&[9u8; 32]), Request::Unlock, &n);
+        assert!(matches!(r, Response::Error { code: ErrorCode::NotPaired, .. }));
+        assert_eq!(n.borrow().len(), 1);
     }
 
     #[test]

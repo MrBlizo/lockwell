@@ -73,6 +73,9 @@ pub enum Request {
     FillIdentity { origin: String, item_id: String },
     /// Start Lockwell if it isn't running (handled by the host itself).
     Launch,
+    /// Bring up Lockwell's unlock screen (and Windows Hello, when it's set up)
+    /// so the person can unlock and fill. Answers with the current status.
+    Unlock,
     /// Does `origin` imitate a site the person has a login for? (Host names
     /// only; asked once per page with a password field.)
     SiteCheck { origin: String },

@@ -237,6 +237,8 @@
     .empty.small { font-size: 12px; padding-top: 4px; }
     .pw { font: 12.5px/1.35 "Cascadia Mono", Consolas, monospace; color: var(--muted); word-break: break-all; margin-top: 2px; }
     .av.key { background: #1a8f55; font-size: 15px; }
+    .av.lock { background: #3b6fd8; font-size: 14px; }
+    .item:disabled { cursor: default; }
     .bar { position: fixed; top: 16px; right: 16px; width: 340px; padding: 16px; display: none; }
     .bar.on { display: block; animation: pop .18s ease-out; }
     .bar .title { display: flex; gap: 10px; align-items: center; font-weight: 650; font-size: 14px; }
@@ -396,6 +398,37 @@
     return b;
   }
 
+  // Lockwell is locked: offer to unlock it from here, then show what was asked for.
+  function unlockRow(retry) {
+    const field = anchor;
+    const b = itemButton("🔒", "Unlock Lockwell", "Then pick a login here", async (e) => {
+      if (!e.isTrusted || b.disabled) return;
+      b.disabled = true;
+      b.querySelector(".s").textContent = "Unlock in Lockwell (Windows Hello or your master password)…";
+      const r = await send({ cmd: "unlock" });
+      if (r?.type !== "status") {
+        b.querySelector(".s").textContent = messageFor(r) || "Lockwell didn't answer.";
+        b.disabled = false;
+        return;
+      }
+      // Wait up to two minutes for the person to unlock.
+      for (let i = 0; i < 150 && r.state !== "unlocked"; i++) {
+        await new Promise((ok) => setTimeout(ok, 800));
+        if (!menu.classList.contains("on") || anchor !== field) return;
+        const st = await send({ cmd: "status" });
+        if (st?.type === "status" && st.state === "unlocked") return retry();
+      }
+      if (r.state === "unlocked") return retry();
+      b.querySelector(".s").textContent = "Still locked. Click to try again.";
+      b.disabled = false;
+    });
+    b.querySelector(".av").classList.add("lock");
+    menu.append(b);
+    place();
+    b.focus();
+  }
+  const isLocked = (r) => r?.type === "error" && r.code === "locked";
+
   async function openMenu() {
     if (anchorMode === "signup") return openSuggest();
     if (anchorMode === "card") return openList("cards");
@@ -414,6 +447,7 @@
       menu.append(w);
     }
     const r = await send({ cmd: "matches" });
+    if (isLocked(r)) return unlockRow(openMenu);
     if (!r || r.type !== "matches") {
       menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
       return;
@@ -453,6 +487,7 @@
     const field = anchor;
     menuHead("Lockwell · Suggested password");
     const r = await send({ cmd: "suggest" });
+    if (isLocked(r)) return unlockRow(openSuggest);
     if (!r || r.type !== "generated") {
       menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
       return;
@@ -480,6 +515,7 @@
     const field = anchor;
     menuHead(what === "cards" ? "Lockwell · Cards" : "Lockwell · Addresses");
     const r = await send({ cmd: what });
+    if (isLocked(r)) return unlockRow(() => openList(what));
     const items = r?.items;
     if (!Array.isArray(items)) {
       menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));

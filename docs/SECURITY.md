@@ -262,7 +262,10 @@ extension (service worker) ──native messaging──► lockwell-host.exe ─
   one. A card is only handed out for an https page. Since 1.4 also: whether the page imitates a site
   with a saved login (host names only); whether a password typed by hand belongs to a login for
   another site (the answer names that site, nothing else; at most 12 checks a minute per tab); and
-  the passkey requests of section 12. The page's site is taken from the browser, never from the page.
+  the passkey requests of section 12. Since 1.5 also: to bring up Lockwell's unlock screen when it
+  is locked (paired browsers only, after a click in Lockwell's own menu on the page). That shows the
+  window and starts Windows Hello if you set it up; the extension learns only whether Lockwell is
+  now unlocked. The page's site is taken from the browser, never from the page.
 * **Matching** uses the Public Suffix List: same host, or same registrable domain
   (`login.example.co.uk` ↔ `www.example.co.uk`), never across different registrants of a shared
   suffix (`a.github.io` ↔ `b.github.io`), never https → http, and a saved port must match.

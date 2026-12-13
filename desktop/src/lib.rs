@@ -100,6 +100,14 @@ fn serve(app: AppHandle, mut conn: lockwell_winpipe::Connection) {
                     crate::bridge::Notice::CopySecret(text) => {
                         let _ = app.state::<AppState>().copy(&app, &text);
                     }
+                    crate::bridge::Notice::ShowUnlock => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.unminimize();
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                        let _ = app.emit("unlock-request", ());
+                    }
                 };
                 crate::bridge::handle(&st, env, &notify)
             }
