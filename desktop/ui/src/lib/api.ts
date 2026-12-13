@@ -1,6 +1,7 @@
 // Typed wrappers around Lockwell's Rust commands. The window never holds keys;
 // concealed values arrive only through `revealField`, one at a time.
 import { invoke } from "@tauri-apps/api/core";
+import { guarded } from "./confirm.svelte";
 
 export type ItemKind = "login" | "secure_note" | "credit_card" | "identity" | "api_credential";
 export type FieldKind = "text" | "concealed" | "url" | "email" | "phone" | "date" | "month_year" | "totp";
@@ -24,6 +25,10 @@ export interface Settings {
   auto_update: boolean;
   generator: GeneratorPrefs;
   hide_from_capture: boolean;
+  start_with_windows: boolean;
+  close_to_tray: boolean;
+  tray_notice_shown: boolean;
+  watchtower: boolean;
   vault_folder: string;
   quick_access: boolean;
   paired_browsers: PairedBrowser[];
@@ -63,6 +68,7 @@ export interface ItemSummary {
   trashed: number;
   has_totp: boolean;
   has_password: boolean;
+  reprompt: boolean;
 }
 
 export interface FieldView {
@@ -91,6 +97,7 @@ export interface ItemView {
   icon_host: string | null;
   attachments: AttachmentView[];
   passkeys: PasskeyView[];
+  reprompt: boolean;
 }
 
 export interface AttachmentView {
@@ -117,6 +124,7 @@ export interface ItemInput {
   tags: string[];
   notes: string;
   fields: FieldInput[];
+  reprompt: boolean;
 }
 
 export interface Strength {
@@ -170,6 +178,8 @@ export interface HealthReport {
   weak: HealthEntry[];
   reused: { count: number; items: HealthEntry[] }[];
   old: HealthEntry[];
+  /** The first item of each group is the one kept. */
+  duplicates: { items: HealthEntry[] }[];
 }
 
 export interface TotpView {
@@ -255,12 +265,12 @@ export const api = {
   listTrash: () => invoke<ItemSummary[]>("list_trash"),
   getItem: (id: string) => invoke<ItemView>("get_item", { id }),
   newItem: (kind: ItemKind, vaultId: string) => invoke<ItemView>("new_item", { kind, vaultId }),
-  revealField: (itemId: string, fieldId: string) => invoke<string>("reveal_field", { itemId, fieldId }),
-  copyField: (itemId: string, fieldId: string) => invoke<number>("copy_field", { itemId, fieldId }),
-  copyPrimary: (itemId: string) => invoke<number>("copy_primary", { itemId }),
+  revealField: (itemId: string, fieldId: string) => guarded(itemId, () => invoke<string>("reveal_field", { itemId, fieldId })),
+  copyField: (itemId: string, fieldId: string) => guarded(itemId, () => invoke<number>("copy_field", { itemId, fieldId })),
+  copyPrimary: (itemId: string) => guarded(itemId, () => invoke<number>("copy_primary", { itemId })),
   copyText: (text: string) => invoke<number>("copy_text", { text }),
   totp: (itemId: string) => invoke<TotpView | null>("totp_code", { itemId }),
-  saveItem: (input: ItemInput) => invoke<string>("save_item", { input }),
+  saveItem: (input: ItemInput) => (input.id ? guarded(input.id, () => invoke<string>("save_item", { input })) : invoke<string>("save_item", { input })),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),
   restoreItem: (id: string) => invoke<void>("restore_item", { id }),
   deleteForever: (id: string) => invoke<void>("delete_forever", { id }),
@@ -268,14 +278,15 @@ export const api = {
   setFavorite: (id: string, favorite: boolean) => invoke<void>("set_favorite", { id, favorite }),
   moveItem: (id: string, vaultId: string) => invoke<void>("move_item", { id, vaultId }),
   duplicateItem: (id: string, vaultId: string) => invoke<string>("duplicate_item", { id, vaultId }),
-  revealHistory: (itemId: string, index: number) => invoke<string>("reveal_history", { itemId, index }),
-  copyHistory: (itemId: string, index: number) => invoke<number>("copy_history", { itemId, index }),
+  revealHistory: (itemId: string, index: number) => guarded(itemId, () => invoke<string>("reveal_history", { itemId, index })),
+  copyHistory: (itemId: string, index: number) => guarded(itemId, () => invoke<number>("copy_history", { itemId, index })),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
 
   generatePassword: (options: PasswordOptions) => invoke<string>("generate_password", { options }),
   generatePassphrase: (options: PassphraseOptions) => invoke<string>("generate_passphrase", { options }),
   generatePin: (length: number) => invoke<string>("generate_pin", { length }),
   health: () => invoke<HealthReport>("health_report"),
+  mergeDuplicates: (groups: string[][]) => invoke<number>("merge_duplicates", { groups }),
   breachCheck: () => invoke<BreachReport>("breach_check"),
   updateStatus: () => invoke<{ version: string; enabled: boolean; store?: boolean }>("update_status"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),

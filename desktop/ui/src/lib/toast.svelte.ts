@@ -9,6 +9,8 @@ let next = 1;
 export const toasts = $state<Toast[]>([]);
 
 export function toast(text: string, tone: Toast["tone"] = "info", ms = 3200) {
+  // Nothing to say (for example a cancelled "ask again" prompt).
+  if (!text) return;
   const id = next++;
   toasts.push({ id, text, tone });
   setTimeout(() => {

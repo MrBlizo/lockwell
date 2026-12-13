@@ -483,3 +483,10 @@ kbd {
     transform: translateY(6px);
   }
 }
+
+/* WebView2 (Edge) adds its own reveal and clear buttons to password and text
+   fields; Lockwell has its own, so hide Edge's (two eye icons otherwise). */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}

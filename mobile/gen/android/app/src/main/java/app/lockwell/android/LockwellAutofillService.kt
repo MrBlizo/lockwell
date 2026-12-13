@@ -40,8 +40,9 @@ class LockwellAutofillService : AutofillService() {
     false
   }
 
-  /** Ready-to-fill entries for the logins that match (at most 5). */
-  private fun directDatasets(form: Form, fromStore: Boolean): List<Dataset> {
+  /** Ready-to-fill entries for the logins that match (at most 5). An "ask again"
+   *  login opens [AutofillActivity] for the fingerprint first. */
+  private fun directDatasets(form: Form, fromStore: Boolean, sender: (String) -> android.content.IntentSender): List<Dataset> {
     val offer = JSONObject(Native.offer(form.packageName, form.webDomain, fromStore))
     if (offer.has("error") || !offer.isNull("warning") && offer.optString("warning").isNotEmpty()) return emptyList()
     val matches = offer.optJSONArray("matches") ?: return emptyList()
@@ -49,6 +50,15 @@ class LockwellAutofillService : AutofillService() {
     for (i in 0 until minOf(matches.length(), 5)) {
       val m = matches.getJSONObject(i)
       val creds = JSONObject(Native.credentials(m.getString("id")))
+      if (creds.optBoolean("reprompt")) {
+        val user = if (m.isNull("username")) "" else m.optString("username")
+        val shown = presentation(packageName, (if (user.isEmpty()) m.getString("title") else "${m.getString("title")} · $user") + " 🔒")
+        val d = Dataset.Builder(shown)
+        form.ids.forEach { d.setValue(it, null, shown) }
+        d.setAuthentication(sender(m.getString("id")))
+        out.add(d.build())
+        continue
+      }
       if (creds.has("error")) continue
       val user = if (creds.isNull("username")) "" else creds.optString("username")
       val pw = if (creds.isNull("password")) "" else creds.optString("password")
@@ -69,21 +79,26 @@ class LockwellAutofillService : AutofillService() {
     if (form.isEmpty || isLockwell(structure)) return callback.onSuccess(null)
 
     val fromStore = form.webDomain.isEmpty() && installedFromStore(this, form.packageName)
-    val intent = Intent(this, AutofillActivity::class.java)
-      .putExtra(AutofillActivity.MODE, AutofillActivity.FILL)
-      .putExtra(AutofillActivity.PACKAGE, form.packageName)
-      .putExtra(AutofillActivity.DOMAIN, form.webDomain)
-      .putExtra(AutofillActivity.FROM_STORE, fromStore)
-      .putParcelableArrayListExtra(AutofillActivity.USERNAMES, ArrayList<AutofillId>(form.usernames))
-      .putParcelableArrayListExtra(AutofillActivity.PASSWORDS, ArrayList<AutofillId>(form.passwords))
-    val sender = PendingIntent.getActivity(
-      this, requests.getAndIncrement(), intent,
-      PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
-    ).intentSender
+    // Opens Lockwell's fill screen; with an item, fills that login (after the fingerprint).
+    fun opener(item: String?): android.content.IntentSender {
+      val intent = Intent(this, AutofillActivity::class.java)
+        .putExtra(AutofillActivity.MODE, AutofillActivity.FILL)
+        .putExtra(AutofillActivity.PACKAGE, form.packageName)
+        .putExtra(AutofillActivity.DOMAIN, form.webDomain)
+        .putExtra(AutofillActivity.FROM_STORE, fromStore)
+        .putParcelableArrayListExtra(AutofillActivity.USERNAMES, ArrayList<AutofillId>(form.usernames))
+        .putParcelableArrayListExtra(AutofillActivity.PASSWORDS, ArrayList<AutofillId>(form.passwords))
+      if (item != null) intent.putExtra(AutofillActivity.ITEM, item)
+      return PendingIntent.getActivity(
+        this, requests.getAndIncrement(), intent,
+        PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_MUTABLE,
+      ).intentSender
+    }
+    val sender = opener(null)
 
     val response = FillResponse.Builder()
     // Unlocked: the matching logins themselves, filled with one tap.
-    val direct = if (unlocked()) directDatasets(form, fromStore) else emptyList()
+    val direct = if (unlocked()) directDatasets(form, fromStore) { opener(it) } else emptyList()
     direct.forEach { response.addDataset(it) }
     // And an entry that opens Lockwell (unlock, pick, fill): after it, Android
     // fills the returned values straight away.

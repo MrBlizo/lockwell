@@ -44,6 +44,10 @@ pub enum Notice {
     /// Copy this to the clipboard the way the app does (kept out of clipboard
     /// history and cloud clipboard, cleared after the set time).
     CopySecret(Zeroizing<String>),
+    /// A paired browser asked to unlock: show the unlock screen.
+    ShowUnlock,
+    /// A paired browser wants to fill an "ask again" item: ask the person.
+    Confirm { item_id: String, title: String },
 }
 
 const PENDING_SECS: u64 = 180;
@@ -115,12 +119,18 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
         }
         req => {
             touch(st, paired.unwrap_or(0));
+            if matches!(req, Request::Unlock) {
+                if !st.is_unlocked() {
+                    notify(Notice::ShowUnlock);
+                }
+                return Response::Status { state: state_of(st), paired: true, extension_version: Some(crate::extension::bundled_version()) };
+            }
             if !st.is_unlocked() {
                 return Response::error(ErrorCode::Locked, "Lockwell is locked. Unlock it to fill passwords.");
             }
             match req {
                 Request::Matches { origin } => matches(st, &origin),
-                Request::Fill { origin, item_id } => fill(st, &origin, &item_id),
+                Request::Fill { origin, item_id } => reprompt(st, &item_id, notify).unwrap_or_else(|| fill(st, &origin, &item_id)),
                 Request::Save { origin, username, password } => {
                     let r = save(st, &origin, &username, Zeroizing::new(password));
                     if matches!(r, Response::Saved { .. }) {
@@ -140,9 +150,9 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
                     Response::Generated { password: st.settings().generator.generate(false).to_string() }
                 }
                 Request::ListCards => list_cards(st),
-                Request::FillCard { origin, item_id } => fill_card(st, &origin, &item_id),
+                Request::FillCard { origin, item_id } => reprompt(st, &item_id, notify).unwrap_or_else(|| fill_card(st, &origin, &item_id)),
                 Request::ListIdentities => list_identities(st),
-                Request::FillIdentity { origin, item_id } => fill_identity(st, &origin, &item_id),
+                Request::FillIdentity { origin, item_id } => reprompt(st, &item_id, notify).unwrap_or_else(|| fill_identity(st, &origin, &item_id)),
                 Request::SiteCheck { origin } => site_check(st, &origin),
                 Request::CheckPassword { origin, password } => check_password(st, &origin, &Zeroizing::new(password)),
                 Request::PasskeyCreate { origin, request } => {
@@ -154,9 +164,15 @@ pub fn handle(st: &AppState, env: HostEnvelope, notify: &dyn Fn(Notice)) -> Resp
                 }
                 Request::PasskeyList { origin, rp_id, allow } => passkey_list(st, &origin, rp_id.as_deref(), &allow),
                 Request::PasskeyGet { origin, rp_id, credential_id, challenge } => {
-                    passkey_get(st, &origin, rp_id.as_deref(), &credential_id, &challenge)
+                    let owner = st
+                        .with_vault_ro(|v| v.active_items().find(|i| i.passkeys.iter().any(|k| k.credential_id == credential_id)).map(|i| i.id.clone()))
+                        .ok()
+                        .flatten();
+                    owner
+                        .and_then(|id| reprompt(st, &id, notify))
+                        .unwrap_or_else(|| passkey_get(st, &origin, rp_id.as_deref(), &credential_id, &challenge))
                 }
-                Request::Status | Request::Pair { .. } | Request::Launch => unreachable!(),
+                Request::Status | Request::Pair { .. } | Request::Launch | Request::Unlock => unreachable!(),
             }
         }
     }
@@ -222,6 +238,7 @@ fn matches(st: &AppState, origin: &str) -> Response {
                     username: i.field_value("username").to_string(),
                     exact: m == matching::Match::Exact,
                     has_totp: i.fields.iter().any(|f| f.kind == lockwell_core::vault::FieldKind::Totp && !f.value.is_empty()),
+                    reprompt: i.reprompt,
                 })
             })
             .collect();
@@ -305,45 +322,7 @@ fn passkey_create(st: &AppState, origin: &str, req: &lockwell_core::passkey::Cre
             Err(e) => return Ok(passkey_error(e)),
         };
         // Add it to the login for this site and account, or to a new login.
-        let site_url = format!("https://{}", pk.rp_id);
-        let target = v
-            .active_items()
-            .filter(|i| i.kind == ItemKind::Login)
-            .filter(|i| matching::best_match(i.urls().iter().map(String::as_str), &site_url).is_some() || matching::best_match(i.urls().iter().map(String::as_str), origin).is_some())
-            .find(|i| {
-                let u = i.field_value("username");
-                u.is_empty() || u.eq_ignore_ascii_case(&pk.user_name)
-            })
-            .map(|i| i.id.clone());
-        match target {
-            Some(id) => {
-                let item = v.item_mut(&id).map_err(|e| e.to_string())?;
-                if item.field_value("username").is_empty() {
-                    if let Some(f) = item.fields.iter_mut().find(|f| f.key == "username") {
-                        f.value = pk.user_name.clone();
-                    }
-                }
-                item.passkeys.push(pk);
-                item.updated = lockwell_core::vault::now();
-            }
-            None => {
-                let vault_id = v.vaults.first().map(|m| m.id.clone()).ok_or("There is no vault to save the passkey in.")?;
-                let mut item = lockwell_core::vault::Item::default();
-                item.vault_id = vault_id;
-                item.kind = ItemKind::Login;
-                item.title = if req.rp_name.trim().is_empty() { pk.rp_id.clone() } else { req.rp_name.trim().chars().take(100).collect() };
-                item.fields = lockwell_core::vault::template(ItemKind::Login);
-                for f in item.fields.iter_mut() {
-                    match f.key.as_str() {
-                        "username" => f.value = pk.user_name.clone(),
-                        "url" => f.value = site_url.clone(),
-                        _ => {}
-                    }
-                }
-                item.passkeys.push(pk);
-                v.add_item(item);
-            }
-        }
+        v.add_passkey(pk, origin, &req.rp_name, lockwell_core::vault::now()).map_err(|e| e.to_string())?;
         Ok(Response::PasskeyCreated(created))
     })
     .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
@@ -456,6 +435,22 @@ fn fill_identity(st: &AppState, origin: &str, item_id: &str) -> Response {
     .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))
 }
 
+/// An "ask again" item the person hasn't confirmed in the last minute: ask
+/// them in Lockwell and tell the extension to try again shortly.
+fn reprompt(st: &AppState, item_id: &str, notify: &dyn Fn(Notice)) -> Option<Response> {
+    use crate::commands::BrowserAsk;
+    let (ask, title) = st.with_vault_ro(|v| v.item(item_id).ok().map(|i| (st.browser_ask(i), i.title.clone()))).ok().flatten()?;
+    match ask {
+        BrowserAsk::Confirmed => None,
+        BrowserAsk::Ask => {
+            notify(Notice::Confirm { item_id: item_id.to_string(), title });
+            Some(Response::error(ErrorCode::Reprompt, "Confirm it's you in Lockwell to fill this."))
+        }
+        BrowserAsk::Waiting => Some(Response::error(ErrorCode::Reprompt, "Confirm it's you in Lockwell to fill this.")),
+        BrowserAsk::Cancelled => Some(Response::error(ErrorCode::Denied, "Not filled: you didn't confirm in Lockwell.")),
+    }
+}
+
 fn fill(st: &AppState, origin: &str, item_id: &str) -> Response {
     st.with_vault_ro(|v| {
         let Ok(item) = v.item(item_id) else {
@@ -547,6 +542,7 @@ fn save(st: &AppState, origin: &str, username: &str, password: Zeroizing<String>
             history: Vec::new(),
             attachments: Vec::new(),
             passkeys: Vec::new(),
+            reprompt: false,
         };
         let id = v.add_item(item);
         Ok(Response::Saved { id, updated: false })
@@ -597,6 +593,8 @@ mod tests {
                 Notice::PairRequest(p) => format!("pair:{}", p.id),
                 Notice::VaultChanged => "changed".into(),
                 Notice::CopySecret(_) => "copied".into(),
+                Notice::ShowUnlock => "unlock".into(),
+                Notice::Confirm { item_id, .. } => format!("confirm:{item_id}"),
             })
         })
     }
@@ -666,6 +664,36 @@ mod tests {
     }
 
     #[test]
+    fn ask_again_items_fill_only_after_confirming() {
+        let key = [10u8; 32];
+        let st = paired_state(&key);
+        let n = RefCell::new(vec![]);
+        let Response::Matches { items } = send(&st, Some(&key), Request::Matches { origin: "https://www.example.com".into() }, &n) else { panic!() };
+        let id = items[0].id.clone();
+        st.with_vault(false, |v| {
+            v.item_mut(&id).unwrap().reprompt = true;
+            Ok(())
+        })
+        .unwrap();
+        let fill = || send(&st, Some(&key), Request::Fill { origin: "https://www.example.com".into(), item_id: id.clone() }, &n);
+        assert!(matches!(fill(), Response::Error { code: ErrorCode::Reprompt, .. }));
+        assert_eq!(n.borrow().last().unwrap(), &format!("confirm:{id}"));
+        // Asking again while the prompt shows doesn't show it again.
+        assert!(matches!(fill(), Response::Error { code: ErrorCode::Reprompt, .. }));
+        assert_eq!(n.borrow().len(), 1);
+        // Cancelled: the extension is told once, and the next fill asks again.
+        st.cancel_browser_ask(&id);
+        assert!(matches!(fill(), Response::Error { code: ErrorCode::Denied, .. }));
+        assert!(matches!(fill(), Response::Error { code: ErrorCode::Reprompt, .. }));
+        assert_eq!(n.borrow().len(), 2);
+        st.mark_confirmed(&id);
+        assert!(matches!(fill(), Response::Credentials { ref password, .. } if password == "test-secret-1"));
+        // Locking forgets the confirmation.
+        st.lock_now();
+        assert!(!st.is_unlocked());
+    }
+
+    #[test]
     fn locked_returns_nothing() {
         let key = [6u8; 32];
         let st = paired_state(&key);
@@ -673,6 +701,25 @@ mod tests {
         let n = RefCell::new(vec![]);
         let r = send(&st, Some(&key), Request::Matches { origin: "https://login.example.com".into() }, &n);
         assert!(matches!(r, Response::Error { code: ErrorCode::Locked, .. }));
+    }
+
+    #[test]
+    fn unlock_shows_the_unlock_screen_for_paired_browsers_only() {
+        let key = [8u8; 32];
+        let st = paired_state(&key);
+        let n = RefCell::new(vec![]);
+        // Unlocked: nothing to show.
+        let r = send(&st, Some(&key), Request::Unlock, &n);
+        assert!(matches!(r, Response::Status { state: BridgeState::Unlocked, paired: true, .. }));
+        assert!(n.borrow().is_empty());
+        st.lock_now();
+        let r = send(&st, Some(&key), Request::Unlock, &n);
+        assert!(matches!(r, Response::Status { ref state, paired: true, .. } if *state != BridgeState::Unlocked));
+        assert_eq!(*n.borrow(), vec!["unlock".to_string()]);
+        // Another browser can't bring Lockwell up.
+        let r = send(&st, Some(&[9u8; 32]), Request::Unlock, &n);
+        assert!(matches!(r, Response::Error { code: ErrorCode::NotPaired, .. }));
+        assert_eq!(n.borrow().len(), 1);
     }
 
     #[test]

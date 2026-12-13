@@ -107,6 +107,15 @@ pub struct Item {
     /// Passkeys (WebAuthn credentials) for this login's site.
     #[serde(default)]
     pub passkeys: Vec<Passkey>,
+    /// "Ask again": showing, copying or filling this item's secrets needs
+    /// Windows Hello, a fingerprint or the master password, even while unlocked.
+    #[serde(default, skip_serializing_if = "is_false")]
+    #[zeroize(skip)]
+    pub reprompt: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// A passkey Lockwell made (or imported) for a website.

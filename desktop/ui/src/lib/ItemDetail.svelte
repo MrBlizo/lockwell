@@ -215,6 +215,10 @@
           <span class="vault"><span class="dot" style:--c={vault?.color}></span>{vault?.name}</span>
           <span class="faint">·</span>
           <span class="muted">{KIND_LABEL[item.kind]}</span>
+          {#if item.reprompt}
+            <span class="faint">·</span>
+            <span class="muted" title="Windows Hello or your master password before its secrets are shown, copied or filled">Asks again</span>
+          {/if}
         </div>
       </div>
       {#if !trashed}

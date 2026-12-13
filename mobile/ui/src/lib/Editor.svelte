@@ -17,6 +17,7 @@
   let itemKind = $state<ItemKind>("login");
   let title = $state("");
   let favorite = $state(false);
+  let reprompt = $state(false);
   let notes = $state("");
   let tags = $state("");
   let rows = $state<Row[]>([]);
@@ -35,6 +36,7 @@
       vaultId = it.vault_id;
       title = it.title;
       favorite = it.favorite;
+      reprompt = it.reprompt;
       notes = it.notes;
       tags = it.tags.join(", ");
       rows = it.fields.map((f) => ({ id: f.id, key: f.key, label: f.label, kind: f.kind, value: f.value, concealed: secret(f.kind), touched: false, shown: false }));
@@ -53,7 +55,12 @@
 
   async function reveal(r: Row) {
     if (!r.touched && r.id && id) {
-      r.value = await api.reveal(id, r.id);
+      try {
+        r.value = await api.reveal(id, r.id);
+      } catch (e) {
+        if (message(e) !== "Cancelled.") show(message(e), true);
+        return;
+      }
       r.touched = true;
     }
     r.shown = !r.shown;
@@ -76,6 +83,7 @@
         title,
         favorite,
         notes,
+        reprompt,
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
         // Concealed values that weren't opened stay as stored (null).
         fields: rows.map((r) => ({ id: r.id, key: r.key, label: r.label, kind: r.kind, value: r.concealed && !r.touched ? null : r.value ?? "" })),
@@ -147,6 +155,13 @@
           <span>Tags (comma separated)</span>
           <div class="input"><input bind:value={tags} autocomplete="off" autocapitalize="off" /></div>
         </label>
+        <button type="button" class="ask-again" onclick={() => (reprompt = !reprompt)}>
+          <div class="grow">
+            <div>Ask again</div>
+            <div class="sub">Fingerprint or master password before its secrets are shown, copied or filled</div>
+          </div>
+          <span class="switch" class:on={reprompt}></span>
+        </button>
         {#if vaults.length > 1}
           <label class="field">
             <span>Vault</span>
@@ -178,6 +193,25 @@
 {/if}
 
 <style>
+  .ask-again {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    border: 0;
+    padding: 12px 2px;
+    color: inherit;
+    font: inherit;
+  }
+  .ask-again .grow {
+    flex: 1;
+  }
+  .ask-again .sub {
+    font-size: 13px;
+    color: var(--text-3);
+  }
   .adds {
     display: flex;
     gap: 8px;

@@ -409,6 +409,18 @@
   </section>
 
   <section class="card">
+    <h2>Starting & closing</h2>
+    <label class="row">
+      <div><strong>Start with Windows</strong><div class="muted">Lockwell starts in the tray when you sign in, so the browser extension is ready.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.start_with_windows} onchange={(e) => update({ start_with_windows: e.currentTarget.checked })} /><span></span></span>
+    </label>
+    <label class="row">
+      <div><strong>Keep running in the tray when closed</strong><div class="muted">Closing the window keeps Lockwell next to the clock. Quit it from the tray icon.</div></div>
+      <span class="toggle"><input type="checkbox" checked={settings.close_to_tray} onchange={(e) => update({ close_to_tray: e.currentTarget.checked })} /><span></span></span>
+    </label>
+  </section>
+
+  <section class="card">
     <h2>Locking & clipboard</h2>
     <div class="row">
       <div><strong>Lock when idle</strong><div class="muted">After this long without keyboard or mouse input.</div></div>
@@ -566,9 +578,16 @@
     <label class="row">
       <div>
         <strong>Breach check</strong>
-        <div class="muted">Lets the Health page check your passwords against Have I Been Pwned. Only the first 5 characters of each password's SHA-1 hash are sent — never the password. Off by default; nothing is sent until you run a check.</div>
+        <div class="muted">Lets the Health page check your passwords against Have I Been Pwned. Only the first 5 characters of each password's SHA-1 hash are sent — never the password. Off by default. When it's on, Watchtower also checks after you unlock and once a day.</div>
       </div>
       <span class="toggle"><input type="checkbox" checked={settings.breach_check} onchange={(e) => update({ breach_check: e.currentTarget.checked })} /><span></span></span>
+    </label>
+    <label class="row">
+      <div>
+        <strong>Watchtower alerts</strong>
+        <div class="muted">After you unlock, and once a day while Lockwell stays unlocked, checks your vault on this computer for weak and reused passwords (and breached ones, with the breach check on) and shows a Windows notification when it finds new ones.</div>
+      </div>
+      <span class="toggle"><input type="checkbox" checked={settings.watchtower} onchange={(e) => update({ watchtower: e.currentTarget.checked })} /><span></span></span>
     </label>
     <label class="row">
       <div>
@@ -630,7 +649,7 @@
 
   <section class="card about">
     <h2>About</h2>
-    <p class="muted">Lockwell {updates.version} — Your secrets, kept well. No accounts and no telemetry. Lockwell goes online only to check GitHub for updates, to fetch website icons from the sites themselves, and for the breach check when you run it; each can be turned off above.</p>
+    <p class="muted">Lockwell {updates.version} — Your secrets, kept well. No accounts and no telemetry. Lockwell goes online only to check GitHub for updates, to fetch website icons from the sites themselves, and for the breach check (when you run it, or Watchtower does); each can be turned off above.</p>
     <p class="faint small selectable">Vault folder: {location}</p>
   </section>
 </div>

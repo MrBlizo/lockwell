@@ -35,6 +35,12 @@ class OpenArgs {
 }
 
 @InvokeArg
+class UpdateArgs {
+  lateinit var url: String
+  lateinit var sha256: String
+}
+
+@InvokeArg
 class CopyArgs {
   lateinit var text: String
   var sensitive: Boolean = true
@@ -130,7 +136,28 @@ class LockwellPlugin(private val activity: Activity) : Plugin(activity) {
       // Chrome's "Autofill using another service": 1 on, 0 off, absent when
       // Chrome isn't installed or too old to say.
       chromeThirdPartyMode()?.let { put("chrome", it) }
+      // Passkeys through Credential Manager (Android 14+).
+      put("passkeys_supported", Build.VERSION.SDK_INT >= 34)
+      if (Build.VERSION.SDK_INT >= 34) {
+        val cm = activity.getSystemService(android.credentials.CredentialManager::class.java)
+        val me = android.content.ComponentName(activity, LockwellCredentialService::class.java)
+        put("passkeys", try { cm?.isEnabledCredentialProviderService(me) == true } catch (_: Exception) { false })
+      }
     })
+  }
+
+  /** Android's "Passwords, passkeys & accounts" settings, where Lockwell is turned on. */
+  @Command
+  fun openPasskeySettings(invoke: Invoke) {
+    try {
+      activity.startActivity(Intent("android.settings.CREDENTIAL_PROVIDER").setData(Uri.parse("package:${activity.packageName}")))
+      invoke.resolve()
+    } catch (_: Exception) {
+      try {
+        activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+      } catch (_: Exception) {}
+      invoke.reject("Open Settings → Passwords, passkeys & accounts, and turn on Lockwell.")
+    }
   }
 
   /** Whether Chrome passes web forms to Android autofill (Chrome 135 and later). */
@@ -163,6 +190,86 @@ class LockwellPlugin(private val activity: Activity) : Plugin(activity) {
     } catch (_: Exception) {
       invoke.reject("Open Chrome, tap ⋮ → Settings → Autofill services, and choose “Autofill using another service”.")
     }
+  }
+
+  /**
+   * Download an update from Lockwell's GitHub releases, check its SHA-256, and
+   * open Android's installer. Android asks the person and only installs an APK
+   * signed with the same key as this app.
+   */
+  @Command
+  fun installUpdate(invoke: Invoke) {
+    val args = invoke.parseArgs(UpdateArgs::class.java)
+    if (!args.url.startsWith("https://github.com/MrBlizo/lockwell/releases/download/")) {
+      return invoke.reject("That isn't a Lockwell update.")
+    }
+    if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
+      activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}")))
+      return invoke.reject("Allow Lockwell to install updates (the switch that just opened), then tap Update again.")
+    }
+    Thread {
+      try {
+        val dir = java.io.File(activity.cacheDir, "updates").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val apk = java.io.File(dir, "Lockwell-update.apk")
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var url = java.net.URL(args.url)
+        var conn: java.net.HttpURLConnection
+        var hops = 0
+        // Follow GitHub's redirect to its file host, https only.
+        while (true) {
+          conn = url.openConnection() as java.net.HttpURLConnection
+          conn.instanceFollowRedirects = false
+          conn.connectTimeout = 20000
+          conn.readTimeout = 60000
+          val code = conn.responseCode
+          if (code in 300..399 && hops < 5) {
+            val next = java.net.URL(url, conn.getHeaderField("Location"))
+            conn.disconnect()
+            if (next.protocol != "https") throw Exception("The download left https.")
+            url = next
+            hops++
+            continue
+          }
+          if (code != 200) throw Exception("GitHub answered $code.")
+          break
+        }
+        conn.inputStream.use { input ->
+          apk.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+              val n = input.read(buf)
+              if (n < 0) break
+              total += n
+              if (total > 200L * 1024 * 1024) throw Exception("The download is too large.")
+              digest.update(buf, 0, n)
+              out.write(buf, 0, n)
+            }
+          }
+        }
+        conn.disconnect()
+        val hex = digest.digest().joinToString("") { "%02x".format(it) }
+        if (!hex.equals(args.sha256, ignoreCase = true)) {
+          apk.delete()
+          throw Exception("The download doesn't match the checksum published with the release, so it wasn't installed.")
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
+        val install = Intent(Intent.ACTION_VIEW)
+          .setDataAndType(uri, "application/vnd.android.package-archive")
+          .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        handler.post {
+          try {
+            activity.startActivity(install)
+            invoke.resolve()
+          } catch (e: Exception) {
+            invoke.reject("Android couldn't open the installer: ${e.message}")
+          }
+        }
+      } catch (e: Exception) {
+        handler.post { invoke.reject("The update didn't download: ${e.message}") }
+      }
+    }.start()
   }
 
   @Command

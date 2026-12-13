@@ -33,6 +33,7 @@
   let title = $state(init.title);
   let vaultId = $state(init.vault_id);
   let favorite = $state(init.favorite);
+  let reprompt = $state(init.reprompt ?? false);
   let tagText = $state(init.tags.join(", "));
   let notes = $state(init.notes);
   let fields = $state<EditField[]>(
@@ -122,6 +123,7 @@
         tags: tagText.split(",").map((t) => t.trim()).filter(Boolean),
         notes,
         fields: fields.map((f) => ({ id: f.id, key: f.key, label: f.label, kind: f.kind, value: f.keep ? null : f.value })),
+        reprompt,
       });
       // Drop secrets from this form before leaving.
       for (const f of fields) f.value = "";
@@ -226,6 +228,11 @@
     <textarea id="notes" bind:value={notes} rows={draft.kind === "secure_note" ? 10 : 4}></textarea>
   </div>
 
+  <label class="check ask-again">
+    <span class="toggle"><input type="checkbox" bind:checked={reprompt} /><span></span></span>
+    <span><b>Ask again</b>{" "}<span class="faint small">— Windows Hello or your master password before its secrets are shown, copied or filled, even while Lockwell is unlocked.</span></span>
+  </label>
+
   {#if error}<div class="error" role="alert">{error}</div>{/if}
 
   <div class="bar">
@@ -280,6 +287,10 @@
   .fav {
     padding-bottom: 8px;
     font-weight: 600;
+  }
+  .ask-again {
+    align-items: flex-start;
+    gap: 10px;
   }
   .fields {
     padding: 8px 0;

@@ -54,6 +54,8 @@ pub struct Candidate {
     /// Matched for certain (the website, or an app picked for this login
     /// before), not only guessed from the app's name.
     pub exact: bool,
+    /// "Ask again": filling it needs the fingerprint or master password.
+    pub reprompt: bool,
 }
 
 #[derive(Serialize, Debug)]
@@ -74,7 +76,7 @@ fn is_login(i: &Item) -> bool {
 }
 
 fn candidate(i: &Item, matched: bool, exact: bool) -> Candidate {
-    Candidate { id: i.id.clone(), title: i.title.clone(), username: i.field_value("username").to_string(), matched, exact }
+    Candidate { id: i.id.clone(), title: i.title.clone(), username: i.field_value("username").to_string(), matched, exact, reprompt: i.reprompt }
 }
 
 /// Words in package names that say nothing about the service.

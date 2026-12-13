@@ -355,7 +355,7 @@ impl Vault {
     /// the vault key, which would keep decrypting the current file for ever.
     /// Callers must save right after this and discard older copies they keep.
     /// Check `password` against the current header (constant-time on the key).
-    fn verify_password(&self, password: &[u8]) -> Result<(), VaultError> {
+    pub fn verify_password(&self, password: &[u8]) -> Result<(), VaultError> {
         let salt = B64.decode(&self.header.kdf.salt).map_err(|_| VaultError::Corrupt("bad salt".into()))?;
         let kek = crypto::derive_key(password, &salt, &self.header.kdf.params)?;
         let hb = header_bytes(&self.header)?;
@@ -539,6 +539,92 @@ impl Vault {
         let before = self.items.len();
         self.items.retain(|i| !i.is_trashed());
         before - self.items.len()
+    }
+
+    /// Fold logins that are the same login saved more than once into `keep`:
+    /// it gains their tags, websites and notes (and stays a favorite or
+    /// "ask again" if any of them was), then they move to the trash, where
+    /// they can be restored for [`TRASH_DAYS`] days. Ids that aren't a
+    /// duplicate of `keep` are skipped. Returns how many moved to the trash.
+    pub fn merge_duplicates(&mut self, keep: &str, others: &[String], now: u64) -> Result<usize, VaultError> {
+        let mut moved = 0;
+        for id in others.iter().filter(|id| id.as_str() != keep) {
+            let (k, o) = (self.item(keep)?.clone(), self.item(id)?.clone());
+            if crate::health::duplicates(&[k, o.clone()]).len() != 1 {
+                continue;
+            }
+            let item = self.item_mut(keep)?;
+            for t in &o.tags {
+                if !item.tags.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                    item.tags.push(t.clone());
+                }
+            }
+            for url in o.urls() {
+                if !item.urls().contains(&url) {
+                    item.fields.push(Field::new("", "Website", FieldKind::Url, &url));
+                }
+            }
+            let notes = o.notes.trim();
+            if !notes.is_empty() && !item.notes.contains(notes) {
+                item.notes = if item.notes.trim().is_empty() { notes.to_string() } else { format!("{}\n\n{notes}", item.notes.trim_end()) };
+            }
+            item.favorite |= o.favorite;
+            item.reprompt |= o.reprompt;
+            item.updated = now;
+            self.trash_item(id, now)?;
+            moved += 1;
+        }
+        Ok(moved)
+    }
+
+    /// Store a new passkey with the login for its website and account, or in a
+    /// new login. `page` is the address it was made on (also matched).
+    /// Returns the item's id.
+    pub fn add_passkey(&mut self, pk: Passkey, page: &str, rp_name: &str, now: u64) -> Result<String, VaultError> {
+        use crate::matching;
+        let site_url = format!("https://{}", pk.rp_id);
+        let target = self
+            .active_items()
+            .filter(|i| i.kind == ItemKind::Login)
+            .filter(|i| {
+                let urls = i.urls();
+                matching::best_match(urls.iter().map(String::as_str), &site_url).is_some() || matching::best_match(urls.iter().map(String::as_str), page).is_some()
+            })
+            .find(|i| {
+                let u = i.field_value("username");
+                u.is_empty() || u.eq_ignore_ascii_case(&pk.user_name)
+            })
+            .map(|i| i.id.clone());
+        match target {
+            Some(id) => {
+                let item = self.item_mut(&id)?;
+                if item.field_value("username").is_empty() {
+                    if let Some(f) = item.fields.iter_mut().find(|f| f.key == "username") {
+                        f.value = pk.user_name.clone();
+                    }
+                }
+                item.passkeys.push(pk);
+                item.updated = now;
+                Ok(id)
+            }
+            None => {
+                let vault_id = self.vaults.first().map(|m| m.id.clone()).ok_or_else(|| VaultError::NotFound("A vault to save the passkey in".into()))?;
+                let mut item = Item::default();
+                item.vault_id = vault_id;
+                item.kind = ItemKind::Login;
+                item.title = if rp_name.trim().is_empty() { pk.rp_id.clone() } else { rp_name.trim().chars().take(100).collect() };
+                item.fields = template(ItemKind::Login);
+                for f in item.fields.iter_mut() {
+                    match f.key.as_str() {
+                        "username" => f.value = pk.user_name.clone(),
+                        "url" => f.value = site_url.clone(),
+                        _ => {}
+                    }
+                }
+                item.passkeys.push(pk);
+                Ok(self.add_item(item))
+            }
+        }
     }
 
     /// Move an item into another vault of this file.

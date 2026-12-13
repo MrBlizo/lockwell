@@ -2,6 +2,7 @@
   import Icon from "./Icon.svelte";
   import { ago, api, message, type Status } from "./api";
   import { show } from "./toast.svelte";
+  import { checkUpdates, installUpdate, updates } from "./updates.svelte";
 
   let {
     status,
@@ -105,6 +106,18 @@
         </div>
         <Icon name="chevron-right" />
       </button>
+      {#if status.autofill.passkeys_supported}
+        <button class="row" onclick={() => api.openPasskeySettings().catch((e) => show(message(e), true))}>
+          <Icon name="key" size={22} />
+          <div class="grow">
+            <div>Passkeys and app sign-ins</div>
+            <div class="sub">
+              {#if status.autofill.passkeys}On{:else}Off: tap, then turn on Lockwell{/if}
+            </div>
+          </div>
+          <Icon name="chevron-right" />
+        </button>
+      {/if}
       {#if status.autofill.chrome != null}
         <button class="row" onclick={chrome}>
           <Icon name="browser" size={22} />
@@ -162,6 +175,27 @@
     <div class="section-title">About</div>
     <div class="card">
       <div class="row"><Icon name="shield" size={22} /><div class="grow">Lockwell {status.version}</div></div>
+      {#if updates.available}
+        <button class="row" disabled={updates.installing} onclick={installUpdate}>
+          <Icon name="download" size={22} />
+          <div class="grow">
+            <div>Update to {updates.available.version}</div>
+            <div class="sub">{updates.installing ? "Downloading…" : `${Math.max(1, Math.round(updates.available.size / 1048576))} MB from GitHub; Android asks you to confirm`}</div>
+          </div>
+        </button>
+      {:else}
+        <button class="row" disabled={updates.checking} onclick={() => checkUpdates(true)}>
+          <Icon name="refresh" size={22} /><span class="grow">{updates.checking ? "Checking…" : "Check for updates"}</span>
+        </button>
+      {/if}
+      <button class="row" onclick={async () => { await api.setAutoUpdate(!status.auto_update); onchanged(); }}>
+        <Icon name="clock" size={22} />
+        <div class="grow">
+          <div>Check for updates automatically</div>
+          <div class="sub">Once a day, on GitHub</div>
+        </div>
+        <span class="switch" class:on={status.auto_update}></span>
+      </button>
       <button class="row" onclick={() => api.openWebsite("https://github.com/MrBlizo/lockwell")}>
         <Icon name="external" size={22} /><span class="grow">Source code and security design</span>
       </button>

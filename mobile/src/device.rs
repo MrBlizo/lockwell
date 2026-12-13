@@ -24,6 +24,12 @@ pub struct Autofill {
     /// Chrome's "Autofill using another service" (None: no Chrome, or too old to say).
     #[serde(default)]
     pub chrome: Option<bool>,
+    /// Credential Manager (Android 14+): Lockwell can be turned on for passkeys.
+    #[serde(default)]
+    pub passkeys_supported: bool,
+    /// Lockwell is turned on in "Passwords, passkeys & accounts".
+    #[serde(default)]
+    pub passkeys: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -95,8 +101,22 @@ pub fn open_autofill_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
     run::<R, serde_json::Value>(app, "openAutofillSettings", ()).map(|_| ())
 }
 
+pub fn open_passkey_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
+    run::<R, serde_json::Value>(app, "openPasskeySettings", ()).map(|_| ())
+}
+
 pub fn open_chrome_autofill_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
     run::<R, serde_json::Value>(app, "openChromeAutofillSettings", ()).map(|_| ())
+}
+
+/// Download an update, check it, and open Android's installer (asks the person).
+pub fn install_update<R: Runtime>(app: &AppHandle<R>, url: &str, sha256: &str) -> Res<()> {
+    #[derive(Serialize)]
+    struct P<'a> {
+        url: &'a str,
+        sha256: &'a str,
+    }
+    run::<R, serde_json::Value>(app, "installUpdate", P { url, sha256 }).map(|_| ())
 }
 
 /// The plugin, registered with the app.

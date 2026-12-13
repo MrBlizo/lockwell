@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- To install Lockwell's own updates from its GitHub releases (Android asks the person). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- To read Chrome's "Autofill using another service" setting (as Chrome documents). -->
     <uses-permission android:name="android.permission.READ_USER_DICTIONARY" />
     <!-- To tell whether the app being filled came from an app store (matching apps by name). -->
@@ -44,6 +46,29 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@style/Theme.Lockwell.Autofill" />
+
+        <!-- Passkeys and passwords through Credential Manager (Android 14+). -->
+        <activity
+            android:name=".CredentialActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Lockwell.Autofill" />
+
+        <service
+            android:name=".LockwellCredentialService"
+            android:label="@string/autofill_label"
+            android:icon="@mipmap/ic_launcher"
+            android:enabled="@bool/credential_manager"
+            android:permission="android.permission.BIND_CREDENTIAL_PROVIDER_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.credentials.CredentialProviderService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.credentials.provider"
+                android:resource="@xml/credential_provider" />
+        </service>
 
         <service
             android:name=".LockwellAutofillService"

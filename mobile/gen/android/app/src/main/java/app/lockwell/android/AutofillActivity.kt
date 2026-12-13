@@ -8,11 +8,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
 import android.text.Editable
-import android.text.InputType
 import android.text.TextWatcher
-import android.util.Base64
 import android.view.View
-import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
@@ -23,20 +20,16 @@ import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import android.service.autofill.Dataset
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
-import java.util.Arrays
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
 
 /**
  * Opens the vault for autofill: fingerprint (or master password), then lets
  * the person pick a login to fill, or saves the login they just typed.
  */
-class AutofillActivity : AppCompatActivity() {
+class AutofillActivity : VaultActivity() {
   companion object {
     const val MODE = "mode"
     const val FILL = "fill"
@@ -47,6 +40,8 @@ class AutofillActivity : AppCompatActivity() {
     const val PASSWORDS = "passwords"
     const val TOKEN = "token"
     const val FROM_STORE = "from_store"
+    /** Fill this login (an "ask again" one picked in the suggestions). */
+    const val ITEM = "item"
 
     private class ToSave(val packageName: String, val domain: String, val username: String, val password: String)
 
@@ -59,111 +54,18 @@ class AutofillActivity : AppCompatActivity() {
     }
   }
 
-  private val worker = Executors.newSingleThreadExecutor()
-
-  /** A string value; "" for a missing or null one (optString gives "null" for JSON null). */
-  private fun text(o: JSONObject, key: String): String = if (o.isNull(key)) "" else o.optString(key, "")
-  private var dialog: AlertDialog? = null
-
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-    window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-    Native.init(filesDir.absolutePath)
-    val state = JSONObject(Native.state())
-    if (state.has("error") || !state.optBoolean("has_vault")) {
-      Toast.makeText(this, "Open Lockwell to set up your vault first.", Toast.LENGTH_LONG).show()
-      return cancel()
-    }
-    if (state.optBoolean("unlocked")) proceed() else unlock(state.optJSONObject("fingerprint"))
+    if (!isFinishing) open()
   }
 
-  override fun onDestroy() {
-    dialog?.dismiss()
-    worker.shutdown()
-    super.onDestroy()
-  }
-
-  private fun cancel() {
-    setResult(RESULT_CANCELED)
-    finish()
-  }
-
-  private fun background(work: () -> JSONObject, then: (JSONObject) -> Unit) {
-    worker.execute {
-      val r = try {
-        work()
-      } catch (e: Exception) {
-        JSONObject().put("error", e.message ?: "Something went wrong.")
-      }
-      runOnUiThread { if (!isFinishing) then(r) }
+  override fun proceed() {
+    val item = intent.getStringExtra(ITEM)
+    when {
+      intent.getStringExtra(MODE) == SAVE -> save()
+      item != null -> fill(Choice(item, "", true, true), intent.getStringExtra(PACKAGE) ?: "", intent.getStringExtra(DOMAIN) ?: "")
+      else -> pick()
     }
-  }
-
-  // ---------------------------------------------------------------- unlock
-
-  private fun unlock(fingerprint: JSONObject?) {
-    if (fingerprint == null) return askPassword(null)
-    val sealed = Base64.decode(fingerprint.getString("sealed"), Base64.NO_WRAP)
-    val iv = Base64.decode(fingerprint.getString("iv"), Base64.NO_WRAP)
-    Fingerprint.open(this, sealed, iv, "Use master password") { r ->
-      r.onSuccess { key ->
-        background({ JSONObject(Native.unlockKey(key)).also { Arrays.fill(key, 0) } }) { res ->
-          if (res.has("error")) askPassword(res.getString("error")) else proceed()
-        }
-      }.onFailure { e ->
-        if (e is Fingerprint.Failed && e.cancelled && e.message == "Cancelled.") askPassword(null)
-        else askPassword(e.message)
-      }
-    }
-  }
-
-  private fun askPassword(problem: String?) {
-    val input = EditText(this).apply {
-      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-      hint = "Master password"
-      importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-    }
-    val box = LinearLayout(this).apply {
-      orientation = LinearLayout.VERTICAL
-      val pad = (20 * resources.displayMetrics.density).toInt()
-      setPadding(pad, pad / 2, pad, 0)
-      if (problem != null) addView(TextView(this@AutofillActivity).apply { text = problem })
-      addView(input)
-    }
-    dialog = MaterialAlertDialogBuilder(this)
-      .setTitle("Unlock Lockwell")
-      .setView(box)
-      .setNegativeButton("Cancel") { _, _ -> cancel() }
-      .setPositiveButton("Unlock", null)
-      .setOnCancelListener { cancel() }
-      .create()
-    dialog!!.setOnShowListener {
-      val ok = dialog!!.getButton(AlertDialog.BUTTON_POSITIVE)
-      ok.setOnClickListener {
-        val pw = input.text.toString()
-        if (pw.isEmpty()) return@setOnClickListener
-        ok.isEnabled = false
-        ok.text = "Unlocking…"
-        background({ JSONObject(Native.unlockPassword(pw)) }) { res ->
-          if (res.has("error")) {
-            ok.isEnabled = true
-            ok.text = "Unlock"
-            input.error = res.getString("error")
-          } else {
-            dialog?.setOnDismissListener(null)
-            dialog?.setOnCancelListener(null)
-            dialog?.dismiss()
-            proceed()
-          }
-        }
-      }
-    }
-    dialog!!.show()
-  }
-
-  private fun proceed() {
-    if (intent.getStringExtra(MODE) == SAVE) save() else pick()
   }
 
   // ---------------------------------------------------------------- fill
@@ -268,13 +170,14 @@ class AutofillActivity : AppCompatActivity() {
 
   private fun fill(choice: Choice, pkg: String, domain: String) {
     val creds = JSONObject(Native.credentials(choice.id))
+    if (creds.optBoolean("reprompt")) return confirm(choice.id) { fill(choice, pkg, domain) }
     if (creds.has("error")) {
       Toast.makeText(this, creds.getString("error"), Toast.LENGTH_LONG).show()
       return cancel()
     }
     // Picked for this app (not certain before): suggest it here next time.
     if (!choice.exact && domain.isEmpty()) Native.remember(choice.id, pkg)
-    val shown = LockwellAutofillService.presentation(packageName, choice.label.substringBefore('\n'))
+    val shown = LockwellAutofillService.presentation(packageName, choice.label.substringBefore('\n').ifEmpty { "Lockwell" })
     val dataset = Dataset.Builder(shown)
     var any = false
     val user = text(creds, "username")

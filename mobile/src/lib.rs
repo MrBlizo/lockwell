@@ -3,12 +3,14 @@
 
 pub mod autofill;
 mod commands;
+pub mod credentials;
 pub mod core;
 mod device;
 #[cfg(target_os = "android")]
 mod jni;
 pub mod onedrive;
 pub mod sync;
+pub mod updates;
 pub mod views;
 
 use tauri::Manager;
@@ -50,6 +52,11 @@ pub fn run() {
             commands::unlock,
             commands::unlock_fingerprint,
             commands::lock,
+            commands::confirm_item,
+            commands::set_auto_update,
+            commands::update_check,
+            commands::update_install,
+            commands::open_passkey_settings,
             commands::app_hidden,
             commands::app_visible,
             commands::fingerprint_enable,

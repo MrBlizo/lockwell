@@ -75,6 +75,7 @@ pub struct Status {
     /// Signed in, but no vault file chosen yet.
     onedrive_signed_in: bool,
     auto_lock_minutes: u32,
+    auto_update: bool,
     version: &'static str,
 }
 
@@ -100,6 +101,7 @@ pub async fn status<R: Runtime>(app: AppHandle<R>) -> Res<Status> {
             }),
             onedrive_signed_in: signed_in,
             auto_lock_minutes: s.auto_lock_minutes,
+            auto_update: s.auto_update,
             version: env!("CARGO_PKG_VERSION"),
         })
     })
@@ -157,6 +159,27 @@ pub async fn unlock_fingerprint<R: Runtime>(app: AppHandle<R>) -> Res<()> {
     .await?;
     sync_soon(&app);
     Ok(())
+}
+
+/// Confirm it's you for an "ask again" item: with the fingerprint when
+/// `password` is None, otherwise with the master password.
+#[tauri::command]
+pub async fn confirm_item<R: Runtime>(app: AppHandle<R>, item_id: String, password: Option<String>) -> Res<()> {
+    let password = password.map(Zeroizing::new);
+    blocking(move || {
+        let core = c()?;
+        match password {
+            Some(pw) => core.confirm_with_password(&item_id, &pw),
+            None => {
+                let q = core.quick_unlock().ok_or("Fingerprint unlock isn't set up. Use your master password.")?;
+                let key_b64 = Zeroizing::new(device::open_with_fingerprint(&app, &device::Sealed { sealed: q.sealed, iv: q.iv })?);
+                let bytes = Zeroizing::new(B64.decode(key_b64.as_bytes()).map_err(err)?);
+                let kek: [u8; 32] = bytes.as_slice().try_into().map_err(|_| "The fingerprint key is damaged. Use your master password.".to_string())?;
+                core.confirm_with_key(&item_id, &Zeroizing::new(kek))
+            }
+        }
+    })
+    .await
 }
 
 #[tauri::command]
@@ -231,7 +254,11 @@ pub async fn item(id: String) -> Res<ItemView> {
 pub async fn reveal(item_id: String, field_id: String) -> Res<String> {
     c()?.read(|v| {
         let i = v.item(&item_id).map_err(err)?;
-        Ok(i.fields.iter().find(|f| f.id == field_id).ok_or("That field was not found.")?.value.clone())
+        let f = i.fields.iter().find(|f| f.id == field_id).ok_or("That field was not found.")?;
+        if f.kind.is_secret() {
+            c()?.check_reprompt(i)?;
+        }
+        Ok(f.value.clone())
     })
 }
 
@@ -240,6 +267,9 @@ pub async fn copy_field<R: Runtime>(app: AppHandle<R>, item_id: String, field_id
     let (value, secret) = c()?.read(|v| {
         let i = v.item(&item_id).map_err(err)?;
         let f = i.fields.iter().find(|f| f.id == field_id).ok_or("That field was not found.")?;
+        if f.kind.is_secret() {
+            c()?.check_reprompt(i)?;
+        }
         let value = if f.kind == FieldKind::Totp {
             totp::parse(&f.value).map(|cfg| totp::totp_at(&cfg, now())).ok_or("This one-time password secret isn't valid.")?
         } else {
@@ -288,7 +318,20 @@ pub async fn item_template(kind: ItemKind) -> Res<Vec<TemplateField>> {
 
 #[tauri::command]
 pub async fn save_item<R: Runtime>(app: AppHandle<R>, mut input: ItemInput) -> Res<String> {
-    let id = blocking(move || c()?.change(|v| views::apply_item_input(v, &mut input, now()))).await?;
+    let id = blocking(move || {
+        let core = c()?;
+        core.change(|v| {
+            // Turning "ask again" off needs the same confirmation as showing the secret.
+            if let Some(id) = input.id.as_deref().filter(|s| !s.is_empty()) {
+                let old = v.item(id).map_err(err)?;
+                if old.reprompt && !input.reprompt {
+                    core.check_reprompt(old)?;
+                }
+            }
+            views::apply_item_input(v, &mut input, now())
+        })
+    })
+    .await?;
     sync_soon(&app);
     Ok(id)
 }
@@ -359,6 +402,26 @@ pub async fn generate(request: GenerateRequest) -> Res<String> {
 // ------------------------------------------------------------------ settings
 
 #[tauri::command]
+pub async fn set_auto_update(on: bool) -> Res<()> {
+    c()?.update_settings(|s| s.auto_update = on).map(|_| ())
+}
+
+/// A newer Android app on GitHub, if there is one.
+#[tauri::command]
+pub async fn update_check() -> Res<Option<crate::updates::Update>> {
+    blocking(crate::updates::check).await
+}
+
+/// Download the APK, check its SHA-256, and open Android's installer.
+#[tauri::command]
+pub async fn update_install<R: Runtime>(app: AppHandle<R>, url: String, sha256: String) -> Res<()> {
+    if !url.starts_with(crate::updates::DOWNLOADS) || sha256.len() != 64 {
+        return Err("That isn't a Lockwell update.".into());
+    }
+    blocking(move || device::install_update(&app, &url, &sha256)).await
+}
+
+#[tauri::command]
 pub async fn set_auto_lock(minutes: u32) -> Res<()> {
     if ![0, 1, 5, 15, 60].contains(&minutes) {
         return Err("Choose one of the listed times.".into());
@@ -369,6 +432,11 @@ pub async fn set_auto_lock(minutes: u32) -> Res<()> {
 #[tauri::command]
 pub async fn open_autofill_settings<R: Runtime>(app: AppHandle<R>) -> Res<()> {
     blocking(move || device::open_autofill_settings(&app)).await
+}
+
+#[tauri::command]
+pub async fn open_passkey_settings<R: Runtime>(app: AppHandle<R>) -> Res<()> {
+    blocking(move || device::open_passkey_settings(&app)).await
 }
 
 #[tauri::command]

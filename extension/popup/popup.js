@@ -53,8 +53,19 @@ async function render() {
   if (st.state === "setup") return message("Open Lockwell and create your vault first.");
   if (!st.paired) return renderPair();
   if (st.state === "locked") {
-    return message("Lockwell is locked. Unlock it in the app, then open this again.",
-      h("button", { class: "ghost", onclick: render }, "I've unlocked it"));
+    return message("Lockwell is locked.",
+      h("button", { class: "primary", onclick: async () => {
+        message("Unlock in Lockwell (Windows Hello or your master password)…");
+        const u = await send({ cmd: "unlock" });
+        if (u?.type !== "status") return render();
+        // Show the logins as soon as it's unlocked (up to two minutes).
+        for (let i = 0; i < 150; i++) {
+          await new Promise((ok) => setTimeout(ok, 800));
+          const s = await send({ cmd: "status" });
+          if (s?.type === "status" && s.state !== "locked") return render();
+        }
+        render();
+      } }, "Unlock Lockwell"));
   }
   genBtn.hidden = false;
 

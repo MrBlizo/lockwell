@@ -2,6 +2,7 @@
   // First run (create the master password) and the unlock screen.
   import { onMount } from "svelte";
   import { open } from "@tauri-apps/plugin-dialog";
+  import { listen } from "@tauri-apps/api/event";
   import { api, errText, type Strength } from "./api";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
@@ -24,6 +25,13 @@
     input?.focus();
     // Offer Windows Hello straight away when it's set up.
     if (mode === "locked" && quickUnlock) hello();
+    // The browser extension asked to unlock (from a login field).
+    const sub = listen("unlock-request", () => {
+      if (mode !== "locked") return;
+      if (quickUnlock) hello();
+      else input?.focus();
+    });
+    return () => sub.then((f) => f());
   });
 
   function onType() {

@@ -262,7 +262,10 @@ extension (service worker) ──native messaging──► lockwell-host.exe ─
   one. A card is only handed out for an https page. Since 1.4 also: whether the page imitates a site
   with a saved login (host names only); whether a password typed by hand belongs to a login for
   another site (the answer names that site, nothing else; at most 12 checks a minute per tab); and
-  the passkey requests of section 12. The page's site is taken from the browser, never from the page.
+  the passkey requests of section 12. Since 1.5 also: to bring up Lockwell's unlock screen when it
+  is locked (paired browsers only, after a click in Lockwell's own menu on the page). That shows the
+  window and starts Windows Hello if you set it up; the extension learns only whether Lockwell is
+  now unlocked. The page's site is taken from the browser, never from the page.
 * **Matching** uses the Public Suffix List: same host, or same registrable domain
   (`login.example.co.uk` ↔ `www.example.co.uk`), never across different registrants of a shared
   suffix (`a.github.io` ↔ `b.github.io`), never https → http, and a saved port must match.
@@ -275,7 +278,14 @@ Off by default. When turned on in Settings and run from the Health page, Lockwel
 SHA-1 of each login and API-credential password, sends the first 5 hex characters to
 `https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true`, and compares the
 remaining 35 characters locally. Passwords that share a prefix share a request. Nothing else is
-sent, and the results are not stored.
+sent. The Health page doesn't store the results.
+
+**Watchtower** (on by default, Settings → Privacy) runs the same checks in the background after each
+unlock and once a day while Lockwell stays unlocked: weak and reused passwords on the computer, and
+the breach check only when that is turned on. It shows a Windows notification for problems it hasn't
+reported before. To know what it reported, it keeps `watchtower.cache` next to the settings: item
+ids with the time each password last changed, per kind of problem, encrypted under the vault key
+like the icon cache (no titles, usernames or passwords).
 
 ## 10. Website icons
 
@@ -417,5 +427,31 @@ person has a login for (section 8's look-alike check), Lockwell shows a warning 
 nothing. Saving a typed login goes through the same screen; the typed password is kept in the
 app's memory only (not in the intent Android holds) until it is saved.
 
+**Passkeys and Credential Manager (Android 14+).** When turned on in Android's "Passwords,
+passkeys & accounts", `LockwellCredentialService` answers apps and browsers that ask Android's
+Credential Manager for a passkey or a password. While Lockwell is locked it offers only an entry that
+unlocks. Who is asking decides which passkeys fit. A browser on Google's list of browsers allowed to
+speak for websites gives the page's origin, which is checked like the extension's (the website id
+must be the page's host or a domain above it). The list is fetched from
+`www.gstatic.com/gpm-passkeys-privileged-apps/apps.json` and kept for a week. Any other app must be
+named, with its signing certificate's SHA-256, in the website's Digital Asset Links file
+(`https://<rp id>/.well-known/assetlinks.json`, no redirects); its client data then carries
+`android:apk-key-hash:<…>`. Passkeys are made and used by the same Rust code as on the computer
+(`crates/core/src/passkey.rs`); a browser that makes its own client data passes its hash, which is
+what gets signed. Passwords are offered to apps only (browsers fill websites through autofill), for
+logins matched to the app as autofill does. As on the computer, being unlocked counts as user
+verification.
+
+**Ask again.** An item marked "ask again" needs the fingerprint or the master password before its
+secrets are shown, copied or filled, even while the vault is open (unlocking counts for a minute).
+Autofill suggests it with a lock and asks first; the confirmation is checked in Rust (the fingerprint
+key must open the vault file, like unlocking does).
+
 **Updates.** The APK on GitHub is signed with Lockwell's release key (always the same, or Android
-refuses the update). Android itself checks that signature before installing an update.
+refuses the update). Android itself checks that signature before installing an update. With
+"Check for updates automatically" on (the default), the app asks GitHub's API for the latest release
+of MrBlizo/lockwell once a day while it is open. When that release has a newer Android app, the app
+offers it; tapping Update downloads the APK from the release over https (GitHub's file host), checks
+its SHA-256 against `SHA256SUMS-android.txt` from the same release, and opens Android's installer,
+which asks the person. Installing needs Android's "install unknown apps" permission for Lockwell,
+which the person grants in Android's settings the first time.

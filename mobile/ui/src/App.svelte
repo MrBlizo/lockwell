@@ -8,6 +8,9 @@
   import Items from "./lib/Items.svelte";
   import OneDrive from "./lib/OneDrive.svelte";
   import Settings from "./lib/Settings.svelte";
+  import Setup from "./lib/Setup.svelte";
+  import Reprompt from "./lib/Reprompt.svelte";
+  import { checkUpdates } from "./lib/updates.svelte";
   import Unlock from "./lib/Unlock.svelte";
   import Welcome from "./lib/Welcome.svelte";
   import { api, message, type ItemKind, type ItemSummary, type Outcome, type Status } from "./lib/api";
@@ -32,6 +35,24 @@
   let newPasswordBusy = $state(false);
   let newPasswordError = $state("");
   let signingIn = $state(false);
+  // First-run setup (one tap to make Lockwell the autofill service, and so on).
+  let setupOpen = $state(false);
+  const SETUP_KEY = "lockwell.setup-done";
+  function setupSeen(): boolean {
+    try {
+      return localStorage.getItem(SETUP_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+  function finishSetup() {
+    try {
+      localStorage.setItem(SETUP_KEY, "1");
+    } catch {
+      // Not kept: it shows again next time, which is harmless.
+    }
+    setupOpen = false;
+  }
 
   const top = $derived(stack[stack.length - 1]);
 
@@ -60,6 +81,9 @@
   async function refresh() {
     status = await api.status();
     if (status.unlocked) {
+      // First unlock after installing, and Lockwell isn't the autofill service yet.
+      if (!setupSeen() && status.autofill.supported && !status.autofill.enabled) setupOpen = true;
+      if (status.auto_update) checkUpdates();
       items = await api.items();
     } else {
       items = [];
@@ -180,15 +204,30 @@
   <div class="screen"></div>
 {:else if !status.has_vault}
   {#if top.name === "onedrive"}
-    <OneDrive {status} onback={back} onlinked={() => refresh()} />
+    <OneDrive
+      {status}
+      onback={back}
+      onlinked={() => {
+        setupOpen = true;
+        refresh();
+      }}
+    />
   {:else}
-    <Welcome oncreated={refresh} onedrive={startOneDrive} />
+    <Welcome
+      oncreated={() => {
+        setupOpen = true;
+        refresh();
+      }}
+      onedrive={startOneDrive}
+    />
     {#if signingIn}
       <div class="toast">Signing in to OneDrive in your browser…</div>
     {/if}
   {/if}
 {:else if !status.unlocked}
   <Unlock {status} onunlocked={refresh} />
+{:else if setupOpen}
+  <Setup {status} onchanged={async () => { status = await api.status(); }} ondone={finishSetup} />
 {:else if top.name === "item"}
   <Detail
     id={top.id}
@@ -252,6 +291,10 @@
     }}
     onsync={syncNow}
   />
+{/if}
+
+{#if status?.unlocked}
+  <Reprompt fingerprint={status.biometric_enabled} />
 {/if}
 
 {#if generator && status?.unlocked}

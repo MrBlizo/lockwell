@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Reprompt from "./Reprompt.svelte";
+  import { guarded } from "./confirm.svelte";
   // Quick Access (Ctrl+Shift+Space): find an item and copy from it without opening Lockwell.
   import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
@@ -47,7 +49,8 @@
 
   async function copy(it: ItemSummary, what: "username" | "password" | "code") {
     try {
-      const secs = await invoke<number>("quick_copy", { itemId: it.id, what });
+      const run = () => invoke<number>("quick_copy", { itemId: it.id, what });
+      const secs = what === "username" ? await run() : await guarded(it.id, run);
       note = `${what === "code" ? "One-time code" : what === "username" ? "Username" : "Password"} copied — clears in ${secs} s`;
       setTimeout(hide, 700);
     } catch (e) {
@@ -166,6 +169,7 @@
     </div>
   {/if}
 </div>
+<Reprompt quickUnlock={status?.quick_unlock ?? false} />
 
 <style>
   .quick {

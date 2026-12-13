@@ -12,7 +12,7 @@ on:
       release:
         description: "Tag of the release to attach the APK to"
         required: true
-        default: v1.4.3
+        default: v1.5.0
 
 permissions:
   contents: write
@@ -43,7 +43,10 @@ jobs:
         run: echo "VERSION=$(jq -r .version mobile/tauri.conf.json)" >> "$GITHUB_ENV"
 
       - name: System libraries for the tests
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+        run: |
+          # The runner's Microsoft package source sometimes refuses (403); Lockwell needs nothing from it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
 
       - name: UI and tests
         run: |

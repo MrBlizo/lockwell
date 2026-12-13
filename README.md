@@ -17,6 +17,10 @@
 - **Phishing warnings** — a warning when a page's address imitates a site you have a login for (`paypa1.com`, `paypal-login.com`, look-alike letters), and when you type a saved password on a site it doesn't belong to.
 - **Emergency Kit** — a page to print or save as PDF with where your vault is and how to open it on a new PC.
 - **Windows Hello** — unlock with your face, fingerprint or PIN.
+- **Ask again** — mark sensitive items so showing, copying or filling them needs Windows Hello (or your fingerprint on Android) even while Lockwell is unlocked.
+- **Unlock from the login page** — when Lockwell is locked, the extension's menu on a login field offers **Unlock Lockwell**, then your logins.
+- **Start with Windows** — Lockwell can start locked in the tray, and keeps running there when you close the window, so the extension is always ready.
+- **First-time setup** — after you create a vault, a short guide turns on Windows Hello, adds the browser extension, imports your passwords and saves your Emergency Kit.
 - **Trash and password history** — deleted items can be restored for 30 days; each item keeps its last 10 passwords.
 - **Move and copy between vaults.**
 - **One-time codes (TOTP)** built in, with a countdown ring, and filled by the extension too.
@@ -24,7 +28,7 @@
 - **Sync through OneDrive** — keep the vault in any synced folder (OneDrive, Dropbox…). Changes made on different PCs are merged item by item; OneDrive only ever sees the encrypted file. If an older copy of the vault is ever put back in the folder, Lockwell notices and keeps the newer data. On a new PC, choose **I already have a vault**.
 - **File attachments** — up to 25 MB per file, encrypted with the vault key.
 - **Quick Access** — press **Ctrl+Shift+Space** anywhere to find an item and copy its username, password or one-time code.
-- **Health** — weak, reused and old passwords, checked on your PC; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords.
+- **Health** — weak, reused, old and duplicate passwords, checked on your PC, with one-click **duplicate cleanup**; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords. **Watchtower** notifies you when new problems turn up.
 - **Import** from 1Password, Bitwarden, Chrome and Firefox CSV exports, KeePass databases (`.kdbx`, with attachments and password history) and Credential Exchange (CXF) files; **export** in the CXF standard to move to another password manager; encrypted backup and restore.
 - **Website icons** — each login shows its site's own icon, fetched from that site (not a third-party icon service) and kept encrypted with your vault. Can be turned off.
 - **Updates from GitHub** — Lockwell checks for a new release when it starts (and once a day while it stays open) and installs it when you click **Install and restart**. Updates are signed, and Lockwell refuses one whose signature doesn't match.
@@ -44,7 +48,7 @@
 
 ## Security in short
 
-- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`, or a folder you choose such as OneDrive). No account, no Lockwell server, no telemetry. Lockwell goes online only to check GitHub for updates, to ask websites for their icons, and for the breach check when you run it. The only usage figure is GitHub's own download count of the update file, recorded daily on the [stats branch](https://github.com/MrBlizo/lockwell/tree/stats).
+- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`, or a folder you choose such as OneDrive). No account, no Lockwell server, no telemetry. Lockwell goes online only to check GitHub for updates, to ask websites for their icons, and for the breach check when you turn it on. The only usage figure is GitHub's own download count of the update file, recorded daily on the [stats branch](https://github.com/MrBlizo/lockwell/tree/stats).
 - Master password → **Argon2id** (256 MiB, 3 passes) → wraps a random 256-bit vault key → every item is encrypted with **XChaCha20-Poly1305**, and the file is authenticated so any change is detected.
 - Changing the master password replaces the vault key, re-encrypts everything and removes old backups.
 - After 3 wrong master passwords, each further try waits longer (up to 5 minutes).
@@ -63,11 +67,12 @@ Download the `.msi` installer and the extension zip from the [latest release](ht
 
 ### Android
 
-Download `Lockwell_<version>_android.apk` from the [Android release](https://github.com/MrBlizo/lockwell/releases) and open it on your phone (Android 9 or later; allow installing from your browser when asked). Then:
+Download `Lockwell_<version>_android.apk` from the [latest release](https://github.com/MrBlizo/lockwell/releases/latest) and open it on your phone (Android 9 or later; allow installing from your browser when asked). Then:
 
 - **Use the vault from your computer**: tap **I have a vault in OneDrive**, sign in with Microsoft, and choose the vault file (on the computer, keep the vault in your OneDrive folder: Settings → Vault location). Changes on either side are merged item by item.
-- **Fill passwords in apps and browsers**: Settings → **Fill passwords in apps and browsers** → choose Lockwell. Tap **Fill with Lockwell** above a login form; Lockwell also offers to save logins you type.
-- **Fingerprint unlock**: Settings → Fingerprint unlock.
+- **Setup**: a short guide makes Lockwell the phone's autofill service with one tap, turns it on for Chrome and for passkeys, and sets up fingerprint unlock. Your logins then appear above login forms; Lockwell also offers to save logins you type.
+- **Passkeys** (Android 14+): apps and websites that sign in with passkeys can use Lockwell's, including the ones made on your computer.
+- **Updates**: Lockwell checks GitHub once a day and offers new versions; Android asks you before installing.
 
 ### The browser extension
 

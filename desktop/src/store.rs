@@ -183,6 +183,16 @@ pub struct Settings {
     pub quick_access: bool,
     /// Keep Lockwell's windows out of screenshots, screen sharing and recordings.
     pub hide_from_capture: bool,
+    /// Start (in the tray) when the person signs in to Windows. Windows itself
+    /// holds the truth (see startup.rs); this mirrors it.
+    pub start_with_windows: bool,
+    /// Closing the window keeps Lockwell running in the tray.
+    pub close_to_tray: bool,
+    /// The "still running in the tray" notice was shown once.
+    pub tray_notice_shown: bool,
+    /// Watchtower: check the vault in the background and notify about new
+    /// weak, reused or (with `breach_check`) breached passwords.
+    pub watchtower: bool,
     /// The generator's last settings (also used for passwords suggested in the browser).
     pub generator: GeneratorPrefs,
     pub paired_browsers: Vec<PairedBrowser>,
@@ -202,6 +212,10 @@ impl Default for Settings {
             auto_update: true,
             generator: GeneratorPrefs::default(),
             hide_from_capture: true,
+            start_with_windows: false,
+            close_to_tray: true,
+            tray_notice_shown: false,
+            watchtower: true,
             quick_access: true,
             vault_folder: String::new(),
             paired_browsers: Vec::new(),
