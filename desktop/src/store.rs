@@ -190,6 +190,9 @@ pub struct Settings {
     pub close_to_tray: bool,
     /// The "still running in the tray" notice was shown once.
     pub tray_notice_shown: bool,
+    /// Watchtower: check the vault in the background and notify about new
+    /// weak, reused or (with `breach_check`) breached passwords.
+    pub watchtower: bool,
     /// The generator's last settings (also used for passwords suggested in the browser).
     pub generator: GeneratorPrefs,
     pub paired_browsers: Vec<PairedBrowser>,
@@ -212,6 +215,7 @@ impl Default for Settings {
             start_with_windows: false,
             close_to_tray: true,
             tray_notice_shown: false,
+            watchtower: true,
             quick_access: true,
             vault_folder: String::new(),
             paired_browsers: Vec::new(),

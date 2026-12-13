@@ -59,6 +59,7 @@
         if (e.payload === "browser") toast("Saved from your browser", "ok");
       }),
       listen<string>("vault-notice", (e) => toast(e.payload, "error", 15000)),
+      listen<string>("watchtower", () => toast("Watchtower found new password problems. See Health.", "info", 8000)),
       // The browser extension wants to fill an "ask again" item.
       listen<{ item_id: string; title: string }>("reprompt-request", (e) => {
         askConfirm(e.payload.item_id, e.payload.title, true).then((ok) => ok && toast("Confirmed. Lockwell is filling it in your browser.", "ok"));

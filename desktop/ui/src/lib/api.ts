@@ -28,6 +28,7 @@ export interface Settings {
   start_with_windows: boolean;
   close_to_tray: boolean;
   tray_notice_shown: boolean;
+  watchtower: boolean;
   vault_folder: string;
   quick_access: boolean;
   paired_browsers: PairedBrowser[];

@@ -19,6 +19,7 @@ pub mod platform;
 pub mod startup;
 pub mod store;
 pub mod tray;
+mod watchtower;
 pub mod updates;
 
 use commands::AppState;
@@ -326,6 +327,7 @@ pub fn run() {
                 });
                 start_bridge(handle.clone());
                 start_sync(handle.clone());
+                watchtower::start(handle.clone());
                 if handle.state::<AppState>().settings().quick_access {
                     let _ = quick::set_enabled(&handle, true);
                 }

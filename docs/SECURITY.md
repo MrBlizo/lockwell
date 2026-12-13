@@ -278,7 +278,14 @@ Off by default. When turned on in Settings and run from the Health page, Lockwel
 SHA-1 of each login and API-credential password, sends the first 5 hex characters to
 `https://api.pwnedpasswords.com/range/<prefix>` with `Add-Padding: true`, and compares the
 remaining 35 characters locally. Passwords that share a prefix share a request. Nothing else is
-sent, and the results are not stored.
+sent. The Health page doesn't store the results.
+
+**Watchtower** (on by default, Settings → Privacy) runs the same checks in the background after each
+unlock and once a day while Lockwell stays unlocked: weak and reused passwords on the computer, and
+the breach check only when that is turned on. It shows a Windows notification for problems it hasn't
+reported before. To know what it reported, it keeps `watchtower.cache` next to the settings: item
+ids with the time each password last changed, per kind of problem, encrypted under the vault key
+like the icon cache (no titles, usernames or passwords).
 
 ## 10. Website icons
 

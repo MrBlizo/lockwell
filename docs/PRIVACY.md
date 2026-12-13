@@ -20,7 +20,7 @@ Each of these can be turned off in Settings:
 
 - **Update checks** (not in the Microsoft Store version, which the Store updates): Lockwell downloads a small file from GitHub when it starts and once a day. GitHub counts these downloads; the developer only sees the total number per day. GitHub's privacy policy applies to the request.
 - **Website icons**: Lockwell asks each saved login's own website for its icon. The website sees a request from your computer, as when you visit it.
-- **Breach check**, only when you start it: Lockwell sends the first 5 characters of a SHA-1 hash of each password to Have I Been Pwned. Your passwords never leave your computer, and the service can't tell which password was checked.
+- **Breach check**, only when you turn it on in Settings (then when you run it on the Health page, and when Watchtower checks after you unlock and once a day): Lockwell sends the first 5 characters of a SHA-1 hash of each password to Have I Been Pwned. Your passwords never leave your computer, and the service can't tell which password was checked.
 
 ## Lockwell for Android
 

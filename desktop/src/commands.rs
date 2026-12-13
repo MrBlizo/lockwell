@@ -1208,8 +1208,17 @@ pub async fn breach_check(state: State<'_, AppState>) -> Res<BreachReport> {
     if !state.settings().breach_check {
         return Err("Turn on the breach check in Settings first.".into());
     }
-    // (prefix, suffix, entry) — no password leaves this function.
-    let work: Vec<(String, Zeroizing<String>, health::HealthEntry)> = state.with_vault(false, |v| {
+    let work = breach_work(&state)?;
+    let checked = work.len();
+    let breached = tauri::async_runtime::spawn_blocking(move || breached(work)).await.map_err(err)??;
+    Ok(BreachReport { checked, breached })
+}
+
+/// (prefix, suffix, entry) for each password to check — no password leaves this function.
+pub type BreachWork = Vec<(String, Zeroizing<String>, health::HealthEntry)>;
+
+pub fn breach_work(state: &AppState) -> Res<BreachWork> {
+    state.with_vault(false, |v| {
         Ok(v.active_items()
             .filter(|i| matches!(i.kind, ItemKind::Login | ItemKind::ApiCredential))
             .filter_map(|i| {
@@ -1218,35 +1227,34 @@ pub async fn breach_check(state: State<'_, AppState>) -> Res<BreachReport> {
                 Some((prefix, suffix, health::HealthEntry { id: i.id.clone(), title: i.title.clone(), subtitle: i.subtitle(), kind: i.kind, detail: String::new() }))
             })
             .collect())
-    })?;
-    let checked = work.len();
-    tauri::async_runtime::spawn_blocking(move || {
-        let agent = crate::net::agent(std::time::Duration::from_secs(20));
-        let mut ranges: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        let mut breached = Vec::new();
-        for (prefix, suffix, mut entry) in work {
-            if !ranges.contains_key(&prefix) {
-                let body = agent
-                    .get(format!("{}{}", breach::RANGE_URL, prefix))
-                    .header("Add-Padding", "true")
-                    .call()
-                    .map_err(|e| format!("The breach check couldn't reach Have I Been Pwned: {e}"))?
-                    .body_mut()
-                    .read_to_string()
-                    .map_err(|e| format!("The breach check got an unreadable answer: {e}"))?;
-                ranges.insert(prefix.clone(), body);
-            }
-            let n = breach::count_in_range(&ranges[&prefix], &suffix);
-            if n > 0 {
-                entry.detail = format!("Seen {} time{} in data breaches", fmt_count(n), if n == 1 { "" } else { "s" });
-                breached.push(entry);
-            }
-        }
-        breached.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-        Ok(BreachReport { checked, breached })
     })
-    .await
-    .map_err(err)?
+}
+
+/// Ask Have I Been Pwned about each hash prefix (blocking). Returns the entries seen in breaches.
+pub fn breached(work: BreachWork) -> Res<Vec<health::HealthEntry>> {
+    let agent = crate::net::agent(std::time::Duration::from_secs(20));
+    let mut ranges: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut breached = Vec::new();
+    for (prefix, suffix, mut entry) in work {
+        if !ranges.contains_key(&prefix) {
+            let body = agent
+                .get(format!("{}{}", breach::RANGE_URL, prefix))
+                .header("Add-Padding", "true")
+                .call()
+                .map_err(|e| format!("The breach check couldn't reach Have I Been Pwned: {e}"))?
+                .body_mut()
+                .read_to_string()
+                .map_err(|e| format!("The breach check got an unreadable answer: {e}"))?;
+            ranges.insert(prefix.clone(), body);
+        }
+        let n = breach::count_in_range(&ranges[&prefix], &suffix);
+        if n > 0 {
+            entry.detail = format!("Seen {} time{} in data breaches", fmt_count(n), if n == 1 { "" } else { "s" });
+            breached.push(entry);
+        }
+    }
+    breached.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
+    Ok(breached)
 }
 
 fn fmt_count(n: u64) -> String {

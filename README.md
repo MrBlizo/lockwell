@@ -24,7 +24,7 @@
 - **Sync through OneDrive** — keep the vault in any synced folder (OneDrive, Dropbox…). Changes made on different PCs are merged item by item; OneDrive only ever sees the encrypted file. If an older copy of the vault is ever put back in the folder, Lockwell notices and keeps the newer data. On a new PC, choose **I already have a vault**.
 - **File attachments** — up to 25 MB per file, encrypted with the vault key.
 - **Quick Access** — press **Ctrl+Shift+Space** anywhere to find an item and copy its username, password or one-time code.
-- **Health** — weak, reused and old passwords, checked on your PC; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords.
+- **Health** — weak, reused, old and duplicate passwords, checked on your PC; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords. **Watchtower** notifies you when new problems turn up.
 - **Import** from 1Password, Bitwarden, Chrome and Firefox CSV exports, KeePass databases (`.kdbx`, with attachments and password history) and Credential Exchange (CXF) files; **export** in the CXF standard to move to another password manager; encrypted backup and restore.
 - **Website icons** — each login shows its site's own icon, fetched from that site (not a third-party icon service) and kept encrypted with your vault. Can be turned off.
 - **Updates from GitHub** — Lockwell checks for a new release when it starts (and once a day while it stays open) and installs it when you click **Install and restart**. Updates are signed, and Lockwell refuses one whose signature doesn't match.
@@ -44,7 +44,7 @@
 
 ## Security in short
 
-- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`, or a folder you choose such as OneDrive). No account, no Lockwell server, no telemetry. Lockwell goes online only to check GitHub for updates, to ask websites for their icons, and for the breach check when you run it. The only usage figure is GitHub's own download count of the update file, recorded daily on the [stats branch](https://github.com/MrBlizo/lockwell/tree/stats).
+- Your vault is one encrypted file on your PC (`%APPDATA%\Lockwell`, or a folder you choose such as OneDrive). No account, no Lockwell server, no telemetry. Lockwell goes online only to check GitHub for updates, to ask websites for their icons, and for the breach check when you turn it on. The only usage figure is GitHub's own download count of the update file, recorded daily on the [stats branch](https://github.com/MrBlizo/lockwell/tree/stats).
 - Master password → **Argon2id** (256 MiB, 3 passes) → wraps a random 256-bit vault key → every item is encrypted with **XChaCha20-Poly1305**, and the file is authenticated so any change is detected.
 - Changing the master password replaces the vault key, re-encrypts everything and removes old backups.
 - After 3 wrong master passwords, each further try waits longer (up to 5 minutes).
