@@ -7,12 +7,15 @@
   import TitleBar from "./lib/TitleBar.svelte";
   import Icon from "./lib/Icon.svelte";
   import Reprompt from "./lib/Reprompt.svelte";
+  import Setup from "./lib/Setup.svelte";
   import { askConfirm } from "./lib/reprompt.svelte";
   import { toasts, toast } from "./lib/toast.svelte";
   import { updates, loadUpdateStatus, announce, installUpdate } from "./lib/updates.svelte";
   import type { UpdateInfo } from "./lib/api";
 
   let status = $state<Status | null>(null);
+  // A vault was just created: show the first-time setup once.
+  let firstRun = $state(false);
   let settings = $state<Settings | null>(null);
   let pairs = $state<PairRequest[]>([]);
   let vaultTick = $state(0);
@@ -103,6 +106,7 @@
     {:else if status.state === "unlocked" && settings}
       <Vault {settings} demo={status.demo} location={status.location} {vaultTick} onLocked={refresh} onSettings={updateSettings} onRefresh={refresh} />
       <Reprompt quickUnlock={status.quick_unlock} />
+      {#if firstRun}<Setup {settings} onSettings={updateSettings} onDone={() => (firstRun = false)} />{/if}
     {:else if status.state === "missing"}
       <div class="missing">
         <div class="missing-card card">
@@ -117,7 +121,7 @@
       </div>
     {:else}
       {#key status.state}
-        <Welcome mode={status.state === "setup" ? "setup" : "locked"} quickUnlock={status.quick_unlock} onDone={refresh} />
+        <Welcome mode={status.state === "setup" ? "setup" : "locked"} quickUnlock={status.quick_unlock} onDone={() => { firstRun = status?.state === "setup" && !status.demo; refresh(); }} />
       {/key}
     {/if}
   </div>
