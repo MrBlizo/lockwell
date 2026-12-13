@@ -106,6 +106,18 @@
         </div>
         <Icon name="chevron-right" />
       </button>
+      {#if status.autofill.passkeys_supported}
+        <button class="row" onclick={() => api.openPasskeySettings().catch((e) => show(message(e), true))}>
+          <Icon name="key" size={22} />
+          <div class="grow">
+            <div>Passkeys and app sign-ins</div>
+            <div class="sub">
+              {#if status.autofill.passkeys}On{:else}Off: tap, then turn on Lockwell{/if}
+            </div>
+          </div>
+          <Icon name="chevron-right" />
+        </button>
+      {/if}
       {#if status.autofill.chrome != null}
         <button class="row" onclick={chrome}>
           <Icon name="browser" size={22} />

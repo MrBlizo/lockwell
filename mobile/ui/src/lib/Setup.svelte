@@ -14,15 +14,18 @@
   const autofillDone = $derived(!status.autofill.supported || status.autofill.enabled);
   const chromeDone = $derived(status.autofill.chrome == null || status.autofill.chrome || !status.autofill.enabled);
   const fingerprintDone = $derived(!status.biometric.available || status.biometric_enabled);
+  const passkeysDone = $derived(!status.autofill.passkeys_supported || !!status.autofill.passkeys);
   let skipped = $state<string[]>([]);
   const step = $derived(
     !autofillDone && !skipped.includes("autofill")
       ? "autofill"
       : !chromeDone && !skipped.includes("chrome")
         ? "chrome"
-        : !fingerprintDone && !skipped.includes("fingerprint")
-          ? "fingerprint"
-          : "done",
+        : !passkeysDone && !skipped.includes("passkeys")
+          ? "passkeys"
+          : !fingerprintDone && !skipped.includes("fingerprint")
+            ? "fingerprint"
+            : "done",
   );
 
   // Coming back from Android's or Chrome's settings: see what changed.
@@ -44,6 +47,14 @@
   async function chrome() {
     try {
       await api.openChromeAutofillSettings();
+    } catch (e) {
+      show(message(e), true);
+    }
+  }
+
+  async function passkeys() {
+    try {
+      await api.openPasskeySettings();
     } catch (e) {
       show(message(e), true);
     }
@@ -84,6 +95,15 @@
       </p>
       <button class="btn primary wide" onclick={chrome}><Icon name="external" /> Open Chrome's setting</button>
       <button class="link" onclick={() => skipped.push("chrome")}>Skip</button>
+    {:else if step === "passkeys"}
+      <div class="big"><Icon name="key" size={34} /></div>
+      <h1>Passkeys and app sign-ins</h1>
+      <p class="note">
+        Apps and websites that sign in with passkeys ask Android's password list. In the page that opens, turn on <b>Lockwell</b>, then
+        come back. Your passkeys from your computer work here too.
+      </p>
+      <button class="btn primary wide" onclick={passkeys}><Icon name="external" /> Open Android's setting</button>
+      <button class="link" onclick={() => skipped.push("passkeys")}>Not now</button>
     {:else if step === "fingerprint"}
       <div class="big"><Icon name="fingerprint" size={34} /></div>
       <h1>Unlock with your fingerprint</h1>

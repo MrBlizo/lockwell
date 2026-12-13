@@ -151,3 +151,70 @@ pub extern "system" fn Java_app_lockwell_android_Native_saveLogin(
         Ok(json!({ "id": id, "new": new }))
     })
 }
+
+// ---------------------------------------------------------------- Credential Manager (Android 14+)
+
+fn bytes(env: &mut JNIEnv, b: &JByteArray) -> Vec<u8> {
+    env.convert_byte_array(b).unwrap_or_default()
+}
+
+/// Google's list of browsers that may speak for websites (kept for a week). May go online.
+#[no_mangle]
+pub extern "system" fn Java_app_lockwell_android_Native_browserAllowlist(mut env: JNIEnv, _c: JClass) -> jstring {
+    answer(&mut env, |_| Ok(json!({ "json": crate::credentials::allowlist(core::get()?) })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_lockwell_android_Native_passkeyList(
+    mut env: JNIEnv,
+    _c: JClass,
+    origin: JString,
+    package: JString,
+    cert: JByteArray,
+    request: JString,
+) -> jstring {
+    let (origin, package, request) = (text(&mut env, &origin), text(&mut env, &package), text(&mut env, &request));
+    let cert = bytes(&mut env, &cert);
+    answer(&mut env, move |_| {
+        let caller = crate::credentials::Caller { origin: &origin, package: &package, cert_sha256: &cert };
+        crate::credentials::list(core::get()?, &caller, &request)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_lockwell_android_Native_passkeyGet(
+    mut env: JNIEnv,
+    _c: JClass,
+    origin: JString,
+    package: JString,
+    cert: JByteArray,
+    request: JString,
+    credential_id: JString,
+    client_data_hash: JByteArray,
+) -> jstring {
+    let (origin, package, request, id) = (text(&mut env, &origin), text(&mut env, &package), text(&mut env, &request), text(&mut env, &credential_id));
+    let (cert, hash) = (bytes(&mut env, &cert), bytes(&mut env, &client_data_hash));
+    answer(&mut env, move |_| {
+        let caller = crate::credentials::Caller { origin: &origin, package: &package, cert_sha256: &cert };
+        crate::credentials::get(core::get()?, &caller, &request, &id, (!hash.is_empty()).then_some(hash.as_slice()))
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_lockwell_android_Native_passkeyCreate(
+    mut env: JNIEnv,
+    _c: JClass,
+    origin: JString,
+    package: JString,
+    cert: JByteArray,
+    request: JString,
+) -> jstring {
+    let (origin, package, request) = (text(&mut env, &origin), text(&mut env, &package), text(&mut env, &request));
+    let cert = bytes(&mut env, &cert);
+    answer(&mut env, move |_| {
+        let caller = crate::credentials::Caller { origin: &origin, package: &package, cert_sha256: &cert };
+        let r = crate::credentials::create(core::get()?, &caller, &request)?;
+        sync_later();
+        Ok(r)
+    })
+}

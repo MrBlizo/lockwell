@@ -3,6 +3,7 @@
 
 pub mod autofill;
 mod commands;
+pub mod credentials;
 pub mod core;
 mod device;
 #[cfg(target_os = "android")]
@@ -55,6 +56,7 @@ pub fn run() {
             commands::set_auto_update,
             commands::update_check,
             commands::update_install,
+            commands::open_passkey_settings,
             commands::app_hidden,
             commands::app_visible,
             commands::fingerprint_enable,

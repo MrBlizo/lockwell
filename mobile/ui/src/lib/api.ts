@@ -90,7 +90,7 @@ export interface Status {
   unlocked: boolean;
   biometric: { available: boolean; reason?: string | null };
   biometric_enabled: boolean;
-  autofill: { supported: boolean; enabled: boolean; chrome?: boolean | null };
+  autofill: { supported: boolean; enabled: boolean; chrome?: boolean | null; passkeys_supported?: boolean; passkeys?: boolean };
   onedrive: OneDriveStatus | null;
   onedrive_signed_in: boolean;
   auto_lock_minutes: number;
@@ -163,6 +163,7 @@ export const api = {
   copyField: (itemId: string, fieldId: string) => guarded(itemId, () => invoke<void>("copy_field", { itemId, fieldId })),
   copyText: (text: string, sensitive: boolean) => invoke<void>("copy_text", { text, sensitive }),
   updateCheck: () => invoke<Update | null>("update_check"),
+  openPasskeySettings: () => invoke<void>("open_passkey_settings"),
   updateInstall: (url: string, sha256: string) => invoke<void>("update_install", { url, sha256 }),
   setAutoUpdate: (on: boolean) => invoke<void>("set_auto_update", { on }),
   totp: (itemId: string) => invoke<TotpView | null>("totp_code", { itemId }),

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The Credential Manager service runs on Android 14 (API 34) and later. -->
+    <bool name="credential_manager">false</bool>
+</resources>

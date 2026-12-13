@@ -322,45 +322,7 @@ fn passkey_create(st: &AppState, origin: &str, req: &lockwell_core::passkey::Cre
             Err(e) => return Ok(passkey_error(e)),
         };
         // Add it to the login for this site and account, or to a new login.
-        let site_url = format!("https://{}", pk.rp_id);
-        let target = v
-            .active_items()
-            .filter(|i| i.kind == ItemKind::Login)
-            .filter(|i| matching::best_match(i.urls().iter().map(String::as_str), &site_url).is_some() || matching::best_match(i.urls().iter().map(String::as_str), origin).is_some())
-            .find(|i| {
-                let u = i.field_value("username");
-                u.is_empty() || u.eq_ignore_ascii_case(&pk.user_name)
-            })
-            .map(|i| i.id.clone());
-        match target {
-            Some(id) => {
-                let item = v.item_mut(&id).map_err(|e| e.to_string())?;
-                if item.field_value("username").is_empty() {
-                    if let Some(f) = item.fields.iter_mut().find(|f| f.key == "username") {
-                        f.value = pk.user_name.clone();
-                    }
-                }
-                item.passkeys.push(pk);
-                item.updated = lockwell_core::vault::now();
-            }
-            None => {
-                let vault_id = v.vaults.first().map(|m| m.id.clone()).ok_or("There is no vault to save the passkey in.")?;
-                let mut item = lockwell_core::vault::Item::default();
-                item.vault_id = vault_id;
-                item.kind = ItemKind::Login;
-                item.title = if req.rp_name.trim().is_empty() { pk.rp_id.clone() } else { req.rp_name.trim().chars().take(100).collect() };
-                item.fields = lockwell_core::vault::template(ItemKind::Login);
-                for f in item.fields.iter_mut() {
-                    match f.key.as_str() {
-                        "username" => f.value = pk.user_name.clone(),
-                        "url" => f.value = site_url.clone(),
-                        _ => {}
-                    }
-                }
-                item.passkeys.push(pk);
-                v.add_item(item);
-            }
-        }
+        v.add_passkey(pk, origin, &req.rp_name, lockwell_core::vault::now()).map_err(|e| e.to_string())?;
         Ok(Response::PasskeyCreated(created))
     })
     .unwrap_or_else(|e| Response::error(ErrorCode::Locked, e))

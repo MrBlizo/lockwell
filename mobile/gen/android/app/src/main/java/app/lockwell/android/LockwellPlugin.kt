@@ -136,7 +136,28 @@ class LockwellPlugin(private val activity: Activity) : Plugin(activity) {
       // Chrome's "Autofill using another service": 1 on, 0 off, absent when
       // Chrome isn't installed or too old to say.
       chromeThirdPartyMode()?.let { put("chrome", it) }
+      // Passkeys through Credential Manager (Android 14+).
+      put("passkeys_supported", Build.VERSION.SDK_INT >= 34)
+      if (Build.VERSION.SDK_INT >= 34) {
+        val cm = activity.getSystemService(android.credentials.CredentialManager::class.java)
+        val me = android.content.ComponentName(activity, LockwellCredentialService::class.java)
+        put("passkeys", try { cm?.isEnabledCredentialProviderService(me) == true } catch (_: Exception) { false })
+      }
     })
+  }
+
+  /** Android's "Passwords, passkeys & accounts" settings, where Lockwell is turned on. */
+  @Command
+  fun openPasskeySettings(invoke: Invoke) {
+    try {
+      activity.startActivity(Intent("android.settings.CREDENTIAL_PROVIDER").setData(Uri.parse("package:${activity.packageName}")))
+      invoke.resolve()
+    } catch (_: Exception) {
+      try {
+        activity.startActivity(Intent(Settings.ACTION_SETTINGS))
+      } catch (_: Exception) {}
+      invoke.reject("Open Settings → Passwords, passkeys & accounts, and turn on Lockwell.")
+    }
   }
 
   /** Whether Chrome passes web forms to Android autofill (Chrome 135 and later). */

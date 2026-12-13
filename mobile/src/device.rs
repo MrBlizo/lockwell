@@ -24,6 +24,12 @@ pub struct Autofill {
     /// Chrome's "Autofill using another service" (None: no Chrome, or too old to say).
     #[serde(default)]
     pub chrome: Option<bool>,
+    /// Credential Manager (Android 14+): Lockwell can be turned on for passkeys.
+    #[serde(default)]
+    pub passkeys_supported: bool,
+    /// Lockwell is turned on in "Passwords, passkeys & accounts".
+    #[serde(default)]
+    pub passkeys: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -93,6 +99,10 @@ pub fn autofill<R: Runtime>(app: &AppHandle<R>) -> Autofill {
 
 pub fn open_autofill_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
     run::<R, serde_json::Value>(app, "openAutofillSettings", ()).map(|_| ())
+}
+
+pub fn open_passkey_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {
+    run::<R, serde_json::Value>(app, "openPasskeySettings", ()).map(|_| ())
 }
 
 pub fn open_chrome_autofill_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> {

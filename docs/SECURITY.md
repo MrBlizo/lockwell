@@ -427,6 +427,21 @@ person has a login for (section 8's look-alike check), Lockwell shows a warning 
 nothing. Saving a typed login goes through the same screen; the typed password is kept in the
 app's memory only (not in the intent Android holds) until it is saved.
 
+**Passkeys and Credential Manager (Android 14+).** When turned on in Android's "Passwords,
+passkeys & accounts", `LockwellCredentialService` answers apps and browsers that ask Android's
+Credential Manager for a passkey or a password. While Lockwell is locked it offers only an entry that
+unlocks. Who is asking decides which passkeys fit. A browser on Google's list of browsers allowed to
+speak for websites gives the page's origin, which is checked like the extension's (the website id
+must be the page's host or a domain above it). The list is fetched from
+`www.gstatic.com/gpm-passkeys-privileged-apps/apps.json` and kept for a week. Any other app must be
+named, with its signing certificate's SHA-256, in the website's Digital Asset Links file
+(`https://<rp id>/.well-known/assetlinks.json`, no redirects); its client data then carries
+`android:apk-key-hash:<…>`. Passkeys are made and used by the same Rust code as on the computer
+(`crates/core/src/passkey.rs`); a browser that makes its own client data passes its hash, which is
+what gets signed. Passwords are offered to apps only (browsers fill websites through autofill), for
+logins matched to the app as autofill does. As on the computer, being unlocked counts as user
+verification.
+
 **Ask again.** An item marked "ask again" needs the fingerprint or the master password before its
 secrets are shown, copied or filled, even while the vault is open (unlocking counts for a minute).
 Autofill suggests it with a lock and asks first; the confirmation is checked in Rust (the fingerprint

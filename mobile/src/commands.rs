@@ -435,6 +435,11 @@ pub async fn open_autofill_settings<R: Runtime>(app: AppHandle<R>) -> Res<()> {
 }
 
 #[tauri::command]
+pub async fn open_passkey_settings<R: Runtime>(app: AppHandle<R>) -> Res<()> {
+    blocking(move || device::open_passkey_settings(&app)).await
+}
+
+#[tauri::command]
 pub async fn open_chrome_autofill_settings<R: Runtime>(app: AppHandle<R>) -> Res<()> {
     blocking(move || device::open_chrome_autofill_settings(&app)).await
 }

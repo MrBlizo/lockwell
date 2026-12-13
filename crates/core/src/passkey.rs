@@ -143,14 +143,15 @@ fn origin_string(o: &Origin) -> String {
     }
 }
 
-fn client_data(kind: &str, challenge: &str, origin: &Origin) -> Result<String, PasskeyError> {
+/// `origin` is a web origin, or an Android app's "android:apk-key-hash:…".
+fn client_data(kind: &str, challenge: &str, origin: &str) -> Result<String, PasskeyError> {
     // The challenge is echoed back exactly as base64url, the way browsers do.
     let challenge = b64(&unb64(challenge)?);
     Ok(format!(
         r#"{{"type":{},"challenge":{},"origin":{},"crossOrigin":false}}"#,
         serde_json::to_string(kind).unwrap_or_default(),
         serde_json::to_string(&challenge).unwrap_or_default(),
-        serde_json::to_string(&origin_string(origin)).unwrap_or_default(),
+        serde_json::to_string(origin).unwrap_or_default(),
     ))
 }
 
@@ -231,6 +232,19 @@ pub fn create<'a>(
 ) -> Result<(Passkey, Created), PasskeyError> {
     let o = page_origin(origin)?;
     let rp_id = rp_id_for(&o, req.rp_id.as_deref())?;
+    create_checked(&origin_string(&o), &rp_id, req, existing)
+}
+
+/// [`create`] for a caller already checked: `origin` (for the client data) and
+/// `rp_id` were verified by the caller (Android's Credential Manager: a
+/// browser's page origin, or an app the website lists in its asset links).
+pub fn create_checked<'a>(
+    origin: &str,
+    rp_id: &str,
+    req: &CreateRequest,
+    existing: impl IntoIterator<Item = &'a str>,
+) -> Result<(Passkey, Created), PasskeyError> {
+    let rp_id = rp_id.to_string();
     if !req.algorithms.is_empty() && !req.algorithms.contains(&ES256) {
         return Err(PasskeyError::NotSupported);
     }
@@ -242,7 +256,7 @@ pub fn create<'a>(
     if user_handle.is_empty() || user_handle.len() > 64 {
         return Err(PasskeyError::Invalid("The website sent an account id Lockwell can't use.".into()));
     }
-    let client_data_json = client_data("webauthn.create", &req.challenge, &o)?;
+    let client_data_json = client_data("webauthn.create", &req.challenge, origin)?;
 
     let key = SigningKey::random(&mut OsRng);
     let mut cred_id = [0u8; 16];
@@ -291,15 +305,26 @@ pub fn usable(passkey: &Passkey, origin: &str, rp_id: Option<&str>) -> bool {
 pub fn assert(passkey: &Passkey, origin: &str, rp_id: Option<&str>, challenge: &str) -> Result<Assertion, PasskeyError> {
     let o = page_origin(origin)?;
     let rp = rp_id_for(&o, rp_id)?;
+    assert_checked(passkey, &origin_string(&o), &rp, challenge, None)
+}
+
+/// [`assert`] for a caller already checked (see [`create_checked`]). A browser
+/// that makes its own client data passes its SHA-256 as `client_data_hash`;
+/// that is what gets signed then.
+pub fn assert_checked(passkey: &Passkey, origin: &str, rp: &str, challenge: &str, client_data_hash: Option<&[u8]>) -> Result<Assertion, PasskeyError> {
     if rp != passkey.rp_id {
         return Err(PasskeyError::NotAllowed(format!("That passkey is for {}, not {rp}.", passkey.rp_id)));
     }
-    let client_data_json = client_data("webauthn.get", challenge, &o)?;
-    let ad = auth_data(&rp, FLAG_UP | FLAG_UV | FLAG_BE | FLAG_BS, passkey.counter, None);
+    let client_data_json = client_data("webauthn.get", challenge, origin)?;
+    let ad = auth_data(rp, FLAG_UP | FLAG_UV | FLAG_BE | FLAG_BS, passkey.counter, None);
     let der = Zeroizing::new(unb64(&passkey.private_key)?);
     let key = SigningKey::from_pkcs8_der(&der).map_err(|_| PasskeyError::Invalid("This passkey's key is damaged.".into()))?;
     let mut signed = ad.clone();
-    signed.extend(Sha256::digest(client_data_json.as_bytes()));
+    match client_data_hash {
+        Some(h) if h.len() == 32 => signed.extend_from_slice(h),
+        Some(_) => return Err(PasskeyError::Invalid("The browser sent a client data hash Lockwell couldn't read.".into())),
+        None => signed.extend(Sha256::digest(client_data_json.as_bytes())),
+    }
     let sig: Signature = key.sign(&signed);
     Ok(Assertion {
         credential_id: passkey.credential_id.clone(),
@@ -400,6 +425,20 @@ mod tests {
         let sig = Signature::from_der(&B64URL.decode(&a.signature).unwrap()).unwrap();
         vk.verify(&signed, &sig).unwrap();
         assert_eq!(a.user_handle, pk.user_handle);
+
+        // An Android app (checked by the caller): its origin goes into the client data.
+        let app = "android:apk-key-hash:abc";
+        let a = assert_checked(&pk, app, "example.com", &b64(b"c2"), None).unwrap();
+        let cd: serde_json::Value = serde_json::from_slice(&B64URL.decode(&a.client_data_json).unwrap()).unwrap();
+        assert_eq!(cd["origin"], app);
+        // A browser that makes its own client data: its hash is what's signed.
+        let hash = Sha256::digest(b"the browser's client data");
+        let a = assert_checked(&pk, "https://example.com", "example.com", &b64(b"c3"), Some(hash.as_slice())).unwrap();
+        let mut signed = B64URL.decode(&a.authenticator_data).unwrap();
+        signed.extend(hash.as_slice());
+        vk.verify(&signed, &Signature::from_der(&B64URL.decode(&a.signature).unwrap()).unwrap()).unwrap();
+        // Another site's passkey: refused.
+        assert!(assert_checked(&pk, app, "other.test", &b64(b"c4"), None).is_err());
     }
 
     #[test]
