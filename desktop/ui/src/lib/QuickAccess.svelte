@@ -1,6 +1,6 @@
 <script lang="ts">
   import Reprompt from "./Reprompt.svelte";
-  import { guarded } from "./reprompt.svelte";
+  import { guarded } from "./confirm.svelte";
   // Quick Access (Ctrl+Shift+Space): find an item and copy from it without opening Lockwell.
   import { onMount, tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";

@@ -42,7 +42,10 @@ jobs:
           workspaces: mobile
 
       - name: System libraries for the desktop test build
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+        run: |
+          # The runner's Microsoft package source sometimes refuses (403); Lockwell needs nothing from it.
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft*.sources
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
 
       - name: Same version as the desktop app
         run: |

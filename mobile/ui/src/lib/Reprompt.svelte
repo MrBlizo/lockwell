@@ -3,7 +3,7 @@
   // set up (asked straight away), or the master password.
   import Icon from "./Icon.svelte";
   import { message } from "./api";
-  import { confirmItem, finish, pending } from "./reprompt.svelte";
+  import { confirmItem, finish, pending } from "./confirm.svelte";
 
   let { fingerprint = false }: { fingerprint?: boolean } = $props();
   const req = $derived(pending.current);

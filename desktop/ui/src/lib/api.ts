@@ -1,7 +1,7 @@
 // Typed wrappers around Lockwell's Rust commands. The window never holds keys;
 // concealed values arrive only through `revealField`, one at a time.
 import { invoke } from "@tauri-apps/api/core";
-import { guarded } from "./reprompt.svelte";
+import { guarded } from "./confirm.svelte";
 
 export type ItemKind = "login" | "secure_note" | "credit_card" | "identity" | "api_credential";
 export type FieldKind = "text" | "concealed" | "url" | "email" | "phone" | "date" | "month_year" | "totp";

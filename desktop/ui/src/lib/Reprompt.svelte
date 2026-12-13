@@ -2,7 +2,7 @@
   // "Confirm it's you" for an item that asks again: Windows Hello when it's set
   // up (started straight away), or the master password.
   import { onMount } from "svelte";
-  import { pending, finish, confirmItem } from "./reprompt.svelte";
+  import { pending, finish, confirmItem } from "./confirm.svelte";
   import { errText } from "./api";
 
   let { quickUnlock = false }: { quickUnlock?: boolean } = $props();

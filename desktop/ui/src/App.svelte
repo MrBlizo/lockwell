@@ -8,7 +8,7 @@
   import Icon from "./lib/Icon.svelte";
   import Reprompt from "./lib/Reprompt.svelte";
   import Setup from "./lib/Setup.svelte";
-  import { askConfirm } from "./lib/reprompt.svelte";
+  import { askConfirm } from "./lib/confirm.svelte";
   import { toasts, toast } from "./lib/toast.svelte";
   import { updates, loadUpdateStatus, announce, installUpdate } from "./lib/updates.svelte";
   import type { UpdateInfo } from "./lib/api";

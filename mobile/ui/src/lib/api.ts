@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { guarded } from "./reprompt.svelte";
+import { guarded } from "./confirm.svelte";
 
 export type ItemKind = "login" | "secure_note" | "credit_card" | "identity" | "api_credential";
 export type FieldKind = "text" | "concealed" | "url" | "email" | "phone" | "date" | "month_year" | "totp";
