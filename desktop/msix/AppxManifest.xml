@@ -45,7 +45,7 @@
   </Resources>
 
   <Applications>
-    <Application Id="Lockwell" Executable="lockwell.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="Lockwell" Executable="lockwell.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="Lockwell"
         Description="An offline password manager. Your secrets, kept well."
