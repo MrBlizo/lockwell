@@ -125,7 +125,10 @@ pub fn report(items: &[Item], now: u64) -> HealthReport {
         let problems = weak.len() as f64 + reused_items as f64 * 0.75 + old.len() as f64 * 0.4;
         (100.0 - (problems / checked as f64 * 100.0)).clamp(0.0, 100.0).round() as u8
     };
-    let duplicates = duplicates(items).into_iter().map(|g| DuplicateGroup { items: g.iter().map(|i| entry(i, String::new())).collect() }).collect();
+    let duplicates = duplicates(items)
+        .into_iter()
+        .map(|g| DuplicateGroup { items: g.iter().enumerate().map(|(n, i)| entry(i, if n == 0 { "Kept (the newest)" } else { "Merged into it" }.into())).collect() })
+        .collect();
     HealthReport { checked, score, weak, reused, old, duplicates }
 }
 

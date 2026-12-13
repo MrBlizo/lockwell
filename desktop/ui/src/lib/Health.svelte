@@ -75,7 +75,7 @@
 <div class="health">
   <header>
     <h1>Health</h1>
-    <p class="muted">Weak, reused and old passwords are checked on this computer only.</p>
+    <p class="muted">Weak, reused, old and duplicate passwords are checked on this computer only.</p>
   </header>
 
   {#if error}

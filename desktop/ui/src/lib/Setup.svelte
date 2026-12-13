@@ -141,7 +141,7 @@
       <p class="muted">The browser extension and Quick Access (Ctrl+Shift+Space) work while Lockwell is running.</p>
       <label class="check opt">
         <span class="toggle"><input type="checkbox" checked={settings.start_with_windows} onchange={(e) => toggle("start_with_windows", e.currentTarget.checked)} /><span></span></span>
-        <span><b>Start with Windows</b><span class="faint small"> — starts locked, in the tray</span></span>
+        <span><b>Start with Windows</b>{" "}<span class="faint small">— starts locked, in the tray</span></span>
       </label>
       <label class="check opt">
         <span class="toggle"><input type="checkbox" checked={settings.close_to_tray} onchange={(e) => toggle("close_to_tray", e.currentTarget.checked)} /><span></span></span>
@@ -170,6 +170,12 @@
 {#if showKit}<EmergencyKit onClose={() => (showKit = false)} />{/if}
 
 <style>
+  .end {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+  }
   .setup {
     width: min(500px, calc(100vw - 48px));
     gap: 12px;

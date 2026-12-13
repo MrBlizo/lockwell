@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { pending, finish, confirmItem } from "./confirm.svelte";
   import { errText } from "./api";
+  import { invoke } from "@tauri-apps/api/core";
 
   let { quickUnlock = false }: { quickUnlock?: boolean } = $props();
   const req = $derived(pending.current);
@@ -40,6 +41,8 @@
     if (req && req.itemId !== started) {
       started = req.itemId;
       error = "";
+      const r = req;
+      if (!r.title) invoke<{ title: string }>("get_item", { id: r.itemId }).then((i) => (r.title = i.title)).catch(() => {});
       if (quickUnlock) confirm(false);
       else queueMicrotask(() => input?.focus());
     }
@@ -70,3 +73,12 @@
     </form>
   </div>
 {/if}
+
+<style>
+  .end {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+  }
+</style>

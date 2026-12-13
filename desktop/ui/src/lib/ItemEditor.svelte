@@ -230,7 +230,7 @@
 
   <label class="check ask-again">
     <span class="toggle"><input type="checkbox" bind:checked={reprompt} /><span></span></span>
-    <span><b>Ask again</b><span class="faint small"> — Windows Hello or your master password before its secrets are shown, copied or filled, even while Lockwell is unlocked.</span></span>
+    <span><b>Ask again</b>{" "}<span class="faint small">— Windows Hello or your master password before its secrets are shown, copied or filled, even while Lockwell is unlocked.</span></span>
   </label>
 
   {#if error}<div class="error" role="alert">{error}</div>{/if}

@@ -50,7 +50,8 @@ export async function guarded<T>(itemId: string, run: () => Promise<T>): Promise
     return await run();
   } catch (e) {
     if (e !== REPROMPT) throw e;
-    if (!(await askConfirm(itemId))) throw "Not confirmed, so nothing was shown or copied.";
+    // Cancelled: an empty message, which the window doesn't show.
+    if (!(await askConfirm(itemId))) throw "";
     return run();
   }
 }
