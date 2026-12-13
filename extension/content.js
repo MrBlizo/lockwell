@@ -351,6 +351,9 @@
       if (mode === "login" || mode === "signup") checkSite();
       // Like the browser's own passkey suggestions in a sign-in field.
       if (mode === "login" && pendingGet && changed && !isPassword(el)) openMenu();
+      // Like a browser's own suggestions: show the logins for this site (or "Unlock Lockwell")
+      // as soon as an empty sign-in field is focused, without taking the focus from it.
+      if (mode === "login" && !pendingGet && changed && !el.value && Date.now() > quietUntil) autoLogin(el);
       // Like a browser's own suggestion: offer a password as soon as an empty new-password field is focused.
       if (mode === "signup" && changed && !el.value && Date.now() > quietUntil) openMenu();
     },
@@ -399,7 +402,7 @@
   }
 
   // Lockwell is locked: offer to unlock it from here, then show what was asked for.
-  function unlockRow(retry) {
+  function unlockRow(retry, auto = false) {
     const field = anchor;
     const b = itemButton("🔒", "Unlock Lockwell", "Then pick a login here", async (e) => {
       if (!e.isTrusted || b.disabled) return;
@@ -425,11 +428,17 @@
     b.querySelector(".av").classList.add("lock");
     menu.append(b);
     place();
-    b.focus();
+    if (!auto) b.focus();
   }
   const isLocked = (r) => r?.type === "error" && r.code === "locked";
 
-  async function openMenu() {
+  // `auto`: opened by focusing the field, so the focus stays in it (↓ moves into the menu).
+  async function autoLogin(field) {
+    const r = await send({ cmd: "matches" });
+    if (anchor !== field || document.activeElement !== field || field.value || menu.classList.contains("on")) return;
+    if (isLocked(r) || (r?.type === "matches" && r.items.length)) openMenu(true);
+  }
+  async function openMenu(auto = false) {
     if (anchorMode === "signup") return openSuggest();
     if (anchorMode === "card") return openList("cards");
     if (anchorMode === "address") return openList("identities");
@@ -447,7 +456,7 @@
       menu.append(w);
     }
     const r = await send({ cmd: "matches" });
-    if (isLocked(r)) return unlockRow(openMenu);
+    if (isLocked(r)) return unlockRow(() => openMenu(true), auto);
     if (!r || r.type !== "matches") {
       menu.append(el("div", "empty", messageFor(r) || "Open the Lockwell button in the toolbar to connect."));
       return;
@@ -481,7 +490,7 @@
       });
       menu.append(b);
     }
-    menu.querySelector(".item")?.focus();
+    if (!auto) menu.querySelector(".item")?.focus();
   }
   async function openSuggest() {
     const field = anchor;
@@ -604,6 +613,14 @@
     e.preventDefault();
     menu.classList.contains("on") ? menu.classList.remove("on") : openMenu();
   });
+  // From the field: ↓ moves into an open menu, Esc closes it.
+  document.addEventListener("keydown", (e) => {
+    if (e.target !== anchor || !menu.classList.contains("on")) return;
+    if (e.key === "ArrowDown") {
+      const first = menu.querySelector(".item:not(:disabled)");
+      if (first) { e.preventDefault(); first.focus(); }
+    } else if (e.key === "Escape") menu.classList.remove("on");
+  }, true);
 
   // ------------------------------------------------------------ filling
 
