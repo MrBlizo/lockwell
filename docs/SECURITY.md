@@ -355,8 +355,15 @@ deletes on uninstall and that browsers can't see, so when Lockwell detects it is
 * the browser registry keys are written by Windows' `reg.exe`, started from a `cmd.exe` created
   with the "descendants outside the desktop app runtime" policy, so they land in the real registry.
   The manifest path passed to it is refused if it contains quotes, `%` or line breaks;
-* Lockwell's own updater is off: the Store updates the app. After an update the host lives in a
-  new folder, so Lockwell rewrites the browser manifest at start.
+* the browser manifest names the host's app execution alias,
+  `%LOCALAPPDATA%\Microsoft\WindowsApps\lockwell-host.exe`, not the host itself: Windows doesn't let
+  other programs start files inside `C:\Program Files\WindowsApps` directly. The alias comes from a
+  second, hidden entry in the package (`LockwellHost`, no Start menu tile). The process it starts is
+  still the packaged `lockwell-host.exe`, so the named-pipe checks on both sides (section 8) are
+  unchanged. If the host has to start Lockwell and can't run `lockwell.exe` directly, it asks the
+  shell to open the app (`shell:AppsFolder\…!Lockwell`);
+* Lockwell's own updater is off: the Store updates the app. Lockwell rewrites the browser manifest
+  at start, so it always names the host Lockwell has now.
 
 The package asks only for `internetClient` and `runFullTrust` (a desktop app).
 
