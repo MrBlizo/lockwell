@@ -90,10 +90,34 @@ pub extern "system" fn Java_app_lockwell_android_Native_offer(
 pub extern "system" fn Java_app_lockwell_android_Native_credentials(mut env: JNIEnv, _c: JClass, id: JString) -> jstring {
     let id = text(&mut env, &id);
     answer(&mut env, move |_| {
-        core::get()?.read(|v| {
+        let core = core::get()?;
+        core.read(|v| {
+            // "Ask again": the fingerprint or master password first (confirmPassword / confirmKey).
+            if let Ok(item) = v.item(&id) {
+                if core.check_reprompt(item).is_err() {
+                    return Ok(json!({ "error": "Confirm it's you first.", "reprompt": true }));
+                }
+            }
             let c = autofill::credentials(v, &id)?;
             Ok(json!({ "username": c.username.as_str(), "password": c.password.as_str(), "otp": c.otp }))
         })
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_lockwell_android_Native_confirmPassword(mut env: JNIEnv, _c: JClass, id: JString, password: JString) -> jstring {
+    let id = text(&mut env, &id);
+    let password = Zeroizing::new(text(&mut env, &password));
+    answer(&mut env, move |_| core::get()?.confirm_with_password(&id, &password).map(|_| json!({ "ok": true })))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_app_lockwell_android_Native_confirmKey(mut env: JNIEnv, _c: JClass, id: JString, key: JByteArray) -> jstring {
+    let id = text(&mut env, &id);
+    let key = Zeroizing::new(env.convert_byte_array(&key).unwrap_or_default());
+    answer(&mut env, move |_| {
+        let kek: [u8; 32] = key.as_slice().try_into().map_err(|_| "The fingerprint key is damaged. Use your master password.".to_string())?;
+        core::get()?.confirm_with_key(&id, &Zeroizing::new(kek)).map(|_| json!({ "ok": true }))
     })
 }
 

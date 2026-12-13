@@ -24,6 +24,7 @@ pub struct ItemSummary {
     pub trashed: u64,
     pub has_totp: bool,
     pub has_password: bool,
+    pub reprompt: bool,
 }
 
 #[derive(Serialize)]
@@ -57,6 +58,7 @@ pub struct ItemView {
     pub attachments: Vec<String>,
     /// Websites of saved passkeys.
     pub passkeys: Vec<String>,
+    pub reprompt: bool,
 }
 
 fn field_view(f: &Field) -> FieldView {
@@ -88,6 +90,7 @@ pub fn item_view(i: &Item) -> ItemView {
         icon_host: i.urls().iter().find_map(|u| siteicon::icon_host(u)),
         attachments: i.attachments.iter().map(|a| a.name.clone()).collect(),
         passkeys: i.passkeys.iter().map(|p| p.rp_id.clone()).collect(),
+        reprompt: i.reprompt,
     }
 }
 
@@ -106,6 +109,7 @@ pub fn summary(i: &Item) -> ItemSummary {
         trashed: i.trashed,
         has_totp: i.fields.iter().any(|f| f.kind == FieldKind::Totp && !f.value.is_empty()),
         has_password: i.primary_secret().map(|f| !f.value.is_empty()).unwrap_or(false),
+        reprompt: i.reprompt,
     }
 }
 
@@ -134,6 +138,8 @@ pub struct ItemInput {
     pub notes: String,
     #[serde(default)]
     pub fields: Vec<FieldInput>,
+    #[serde(default)]
+    pub reprompt: bool,
 }
 
 impl Drop for FieldInput {
@@ -192,6 +198,7 @@ pub fn apply_item_input(v: &mut Vault, input: &mut ItemInput, t: u64) -> Res<Str
     item.tags = tags;
     item.notes = std::mem::take(&mut input.notes);
     item.fields = fields;
+    item.reprompt = input.reprompt;
     match existing {
         Some(old) => {
             let old_secret = old.primary_secret().map(|f| Zeroizing::new(f.value.clone()));
@@ -239,6 +246,7 @@ mod tests {
             favorite: false,
             tags: vec!["b".into(), "A".into(), "a".into()],
             notes: String::new(),
+            reprompt: false,
             fields: template(ItemKind::Login)
                 .into_iter()
                 .map(|f| FieldInput {

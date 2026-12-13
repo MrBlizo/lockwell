@@ -50,6 +50,7 @@ pub fn run() {
             commands::unlock,
             commands::unlock_fingerprint,
             commands::lock,
+            commands::confirm_item,
             commands::app_hidden,
             commands::app_visible,
             commands::fingerprint_enable,

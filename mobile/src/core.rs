@@ -16,9 +16,9 @@
 //! The same state is used by the app window and by autofill (see jni.rs), so
 //! unlocking in one unlocks the other.
 
-use lockwell_core::vault::{model::now, KdfParams, Vault, VaultError};
+use lockwell_core::vault::{model::now, Item, KdfParams, Vault, VaultError};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -89,7 +89,16 @@ pub struct Core {
     /// Only one sync at a time.
     pub sync_lock: Mutex<()>,
     pub onedrive: crate::onedrive::Session,
+    /// "Ask again" items confirmed (fingerprint or master password), and when;
+    /// unlocking counts as confirming everything. Locking forgets them.
+    confirmed: Mutex<HashMap<String, Instant>>,
+    unlocked_at: Mutex<Option<Instant>>,
 }
+
+/// What a command answers when an "ask again" item needs confirming first.
+pub const REPROMPT: &str = "lockwell:reprompt";
+/// How long one confirmation (or unlocking) lasts.
+pub const REPROMPT_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
 
 static CORE: OnceLock<Core> = OnceLock::new();
 
@@ -134,6 +143,8 @@ impl Core {
             settings: Mutex::new(settings),
             sync_lock: Mutex::new(()),
             onedrive: crate::onedrive::Session::default(),
+            confirmed: Mutex::new(HashMap::new()),
+            unlocked_at: Mutex::new(None),
         }
     }
 
@@ -179,6 +190,8 @@ impl Core {
 
     pub fn lock_now(&self) {
         *lock(&self.vault) = None; // every key and item wipes itself on drop
+        lock(&self.confirmed).clear();
+        *lock(&self.unlocked_at) = None;
         self.onedrive.forget_tokens();
     }
 
@@ -286,8 +299,7 @@ impl Core {
         }
         let mut v = Vault::create(password.as_bytes(), params, &["Personal"]).map_err(err)?;
         self.save(&mut v)?;
-        *lock(&self.vault) = Some(v);
-        *lock(&self.hidden_since) = None;
+        self.opened(v);
         Ok(())
     }
 
@@ -297,6 +309,50 @@ impl Core {
         let _ = v.purge_expired_trash(now());
         *lock(&self.vault) = Some(v);
         *lock(&self.hidden_since) = None;
+        *lock(&self.unlocked_at) = Some(Instant::now());
+    }
+
+    // ------------------------------------------------------------ ask again
+
+    /// Ok when `item` doesn't ask again, or the person confirmed it (or
+    /// unlocked) within the last minute.
+    pub fn check_reprompt(&self, item: &Item) -> Res<()> {
+        if !item.reprompt || lock(&self.unlocked_at).is_some_and(|t| t.elapsed() < REPROMPT_GRACE) {
+            return Ok(());
+        }
+        match lock(&self.confirmed).get(&item.id) {
+            Some(t) if t.elapsed() < REPROMPT_GRACE => Ok(()),
+            _ => Err(REPROMPT.into()),
+        }
+    }
+
+    fn mark_confirmed(&self, id: &str) {
+        let mut c = lock(&self.confirmed);
+        c.retain(|_, t| t.elapsed() < REPROMPT_GRACE);
+        c.insert(id.to_string(), Instant::now());
+    }
+
+    /// Confirm an "ask again" item with the master password.
+    pub fn confirm_with_password(&self, id: &str, password: &str) -> Res<()> {
+        let ok = self.read(|v| {
+            v.item(id).map_err(err)?;
+            Ok(v.verify_password(password.as_bytes()).is_ok())
+        })?;
+        if !ok {
+            return Err("That master password isn't right.".into());
+        }
+        self.mark_confirmed(id);
+        Ok(())
+    }
+
+    /// Confirm an "ask again" item with the key the fingerprint released.
+    pub fn confirm_with_key(&self, id: &str, kek: &[u8; 32]) -> Res<()> {
+        self.read(|v| v.item(id).map(|_| ()).map_err(err))?;
+        let q = self.quick_unlock().ok_or("Fingerprint unlock isn't set up.")?;
+        let bytes = Zeroizing::new(fs::read(self.vault_path()).map_err(err)?);
+        Vault::open_with_unlock_key(&bytes, kek, &q.wrapped).map_err(|_| "The fingerprint didn't confirm it. Use your master password.".to_string())?;
+        self.mark_confirmed(id);
+        Ok(())
     }
 
     pub fn unlock_with_password(&self, password: &str) -> Res<()> {
@@ -355,4 +411,43 @@ pub fn test_core() -> &'static Core {
         d
     });
     init(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ask_again_needs_a_fresh_confirmation() {
+        let dir = std::env::temp_dir().join(format!("lockwell-reprompt-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let core = Core::new(&dir);
+        core.create("test password only 1", KdfParams::MIN).unwrap();
+        if !core.is_unlocked() {
+            core.unlock_with_password("test password only 1").unwrap();
+        }
+        let id = core
+            .change(|v| {
+                let mut i = Item::default();
+                i.vault_id = v.vaults[0].id.clone();
+                i.title = "Bank".into();
+                i.reprompt = true;
+                Ok(v.add_item(i))
+            })
+            .unwrap();
+        let item = || core.read(|v| Ok(v.item(&id).unwrap().clone())).unwrap();
+        // Unlocking a moment ago counts as confirming.
+        assert!(core.check_reprompt(&item()).is_ok());
+        *lock(&core.unlocked_at) = None;
+        assert_eq!(core.check_reprompt(&item()).unwrap_err(), REPROMPT);
+        assert!(core.confirm_with_password(&id, "wrong").is_err());
+        core.confirm_with_password(&id, "test password only 1").unwrap();
+        assert!(core.check_reprompt(&item()).is_ok());
+        // Locking forgets it.
+        core.lock_now();
+        core.unlock_with_password("test password only 1").unwrap();
+        *lock(&core.unlocked_at) = None;
+        assert!(core.check_reprompt(&item()).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

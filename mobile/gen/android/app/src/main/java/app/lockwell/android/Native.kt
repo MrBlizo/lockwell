@@ -12,7 +12,11 @@ object Native {
   @JvmStatic external fun unlockKey(key: ByteArray): String
   /** [fromPlayStore]: the app may be matched to website logins by its name. */
   @JvmStatic external fun offer(packageName: String, webDomain: String, fromPlayStore: Boolean): String
+  /** The login's username and password; {"reprompt": true} when it asks again and isn't confirmed. */
   @JvmStatic external fun credentials(id: String): String
+  /** Confirm an "ask again" item with the master password, or the fingerprint's key. */
+  @JvmStatic external fun confirmPassword(id: String, password: String): String
+  @JvmStatic external fun confirmKey(id: String, key: ByteArray): String
   @JvmStatic external fun remember(id: String, packageName: String): String
   @JvmStatic external fun saveLogin(packageName: String, webDomain: String, username: String, password: String): String
 }

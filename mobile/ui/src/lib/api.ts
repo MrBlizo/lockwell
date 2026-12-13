@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { guarded } from "./reprompt.svelte";
 
 export type ItemKind = "login" | "secure_note" | "credit_card" | "identity" | "api_credential";
 export type FieldKind = "text" | "concealed" | "url" | "email" | "phone" | "date" | "month_year" | "totp";
@@ -17,6 +18,7 @@ export interface ItemSummary {
   trashed: number;
   has_totp: boolean;
   has_password: boolean;
+  reprompt: boolean;
 }
 
 export interface FieldView {
@@ -45,6 +47,7 @@ export interface ItemView {
   icon_host: string | null;
   attachments: string[];
   passkeys: string[];
+  reprompt: boolean;
 }
 
 export interface FieldInput {
@@ -64,6 +67,7 @@ export interface ItemInput {
   tags: string[];
   notes: string;
   fields: FieldInput[];
+  reprompt: boolean;
 }
 
 export interface VaultView {
@@ -146,12 +150,12 @@ export const api = {
   vaults: () => invoke<VaultView[]>("vaults"),
   items: () => invoke<ItemSummary[]>("items"),
   item: (id: string) => invoke<ItemView>("item", { id }),
-  reveal: (itemId: string, fieldId: string) => invoke<string>("reveal", { itemId, fieldId }),
-  copyField: (itemId: string, fieldId: string) => invoke<void>("copy_field", { itemId, fieldId }),
+  reveal: (itemId: string, fieldId: string) => guarded(itemId, () => invoke<string>("reveal", { itemId, fieldId })),
+  copyField: (itemId: string, fieldId: string) => guarded(itemId, () => invoke<void>("copy_field", { itemId, fieldId })),
   copyText: (text: string, sensitive: boolean) => invoke<void>("copy_text", { text, sensitive }),
   totp: (itemId: string) => invoke<TotpView | null>("totp_code", { itemId }),
   template: (kind: ItemKind) => invoke<{ key: string; label: string; kind: FieldKind }[]>("item_template", { kind }),
-  saveItem: (input: ItemInput) => invoke<string>("save_item", { input }),
+  saveItem: (input: ItemInput) => (input.id ? guarded(input.id, () => invoke<string>("save_item", { input })) : invoke<string>("save_item", { input })),
   trashItem: (id: string) => invoke<void>("trash_item", { id }),
   restoreItem: (id: string) => invoke<void>("restore_item", { id }),
   deleteItem: (id: string) => invoke<void>("delete_item", { id }),

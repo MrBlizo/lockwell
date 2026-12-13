@@ -41,7 +41,7 @@
       await api.copyField(item.id, f.id);
       show(f.kind === "totp" ? "One-time code copied" : `${f.label} copied`);
     } catch (e) {
-      show(message(e), true);
+      if (message(e) !== "Cancelled.") show(message(e), true);
     }
   }
 
@@ -51,7 +51,11 @@
       delete revealed[f.id];
       return;
     }
-    revealed[f.id] = await api.reveal(item.id, f.id);
+    try {
+      revealed[f.id] = await api.reveal(item.id, f.id);
+    } catch (e) {
+      if (message(e) !== "Cancelled.") show(message(e), true);
+    }
   }
 
   async function favorite() {
@@ -105,7 +109,7 @@
         <Avatar title={item.title} kind={item.kind} size={56} />
         <div>
           <h2>{item.title}</h2>
-          <div class="note" style="margin:2px 0 0">{kindLabel[item.kind]}</div>
+          <div class="note" style="margin:2px 0 0">{kindLabel[item.kind]}{item.reprompt ? " · Asks again" : ""}</div>
         </div>
       </div>
       {#if item.trashed}
