@@ -1179,6 +1179,22 @@ pub async fn health_report(state: State<'_, AppState>) -> Res<health::HealthRepo
     })
 }
 
+/// Duplicate cleanup: each group is [kept, others...] as the Health page lists
+/// it. The others are folded into the kept one and moved to the trash.
+#[tauri::command]
+pub async fn merge_duplicates(state: State<'_, AppState>, groups: Vec<Vec<String>>) -> Res<usize> {
+    let t = now();
+    state.with_vault(true, |v| {
+        let mut moved = 0;
+        for g in &groups {
+            if let Some((keep, others)) = g.split_first() {
+                moved += v.merge_duplicates(keep, others, t).map_err(err)?;
+            }
+        }
+        Ok(moved)
+    })
+}
+
 #[derive(Serialize)]
 pub struct BreachReport {
     checked: usize,

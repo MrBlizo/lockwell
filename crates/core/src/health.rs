@@ -60,6 +60,13 @@ pub struct ReusedGroup {
     pub items: Vec<HealthEntry>,
 }
 
+/// Logins saved more than once: same website, username, password and
+/// one-time-password secret. `items[0]` is the one kept (the newest).
+#[derive(Serialize, Clone, Debug)]
+pub struct DuplicateGroup {
+    pub items: Vec<HealthEntry>,
+}
+
 #[derive(Serialize, Clone, Debug)]
 pub struct HealthReport {
     pub checked: usize,
@@ -67,6 +74,7 @@ pub struct HealthReport {
     pub weak: Vec<HealthEntry>,
     pub reused: Vec<ReusedGroup>,
     pub old: Vec<HealthEntry>,
+    pub duplicates: Vec<DuplicateGroup>,
 }
 
 fn entry(item: &Item, detail: String) -> HealthEntry {
@@ -117,7 +125,38 @@ pub fn report(items: &[Item], now: u64) -> HealthReport {
         let problems = weak.len() as f64 + reused_items as f64 * 0.75 + old.len() as f64 * 0.4;
         (100.0 - (problems / checked as f64 * 100.0)).clamp(0.0, 100.0).round() as u8
     };
-    HealthReport { checked, score, weak, reused, old }
+    let duplicates = duplicates(items).into_iter().map(|g| DuplicateGroup { items: g.iter().map(|i| entry(i, String::new())).collect() }).collect();
+    HealthReport { checked, score, weak, reused, old, duplicates }
+}
+
+/// The website a login is for (its first address, by registrable domain).
+fn login_site(item: &Item) -> Option<String> {
+    let url = item.urls().into_iter().next()?;
+    let o = crate::matching::parse(&url)?;
+    Some(format!("{}://{}", o.scheme, crate::matching::site(&o.host)))
+}
+
+/// Groups of logins that are the same login saved more than once, newest
+/// first in each group. Items with files or passkeys are left out: merging
+/// them would lose what only they hold.
+pub fn duplicates(items: &[Item]) -> Vec<Vec<&Item>> {
+    let mut groups: HashMap<(String, String, &str, Vec<&str>), Vec<&Item>> = HashMap::new();
+    for i in items.iter().filter(|i| i.kind == ItemKind::Login && !i.is_trashed() && i.attachments.is_empty() && i.passkeys.is_empty()) {
+        let pw = i.field_value("password");
+        let Some(site) = login_site(i) else { continue };
+        if pw.is_empty() {
+            continue;
+        }
+        let totp: Vec<&str> = i.fields.iter().filter(|f| f.kind == crate::vault::FieldKind::Totp).map(|f| f.value.trim()).filter(|v| !v.is_empty()).collect();
+        let key = (site, i.field_value("username").trim().to_lowercase(), pw, totp);
+        groups.entry(key).or_default().push(i);
+    }
+    let mut out: Vec<Vec<&Item>> = groups.into_values().filter(|g| g.len() > 1).collect();
+    for g in out.iter_mut() {
+        g.sort_by(|a, b| b.updated.cmp(&a.updated).then(a.id.cmp(&b.id)));
+    }
+    out.sort_by(|a, b| a[0].title.to_lowercase().cmp(&b[0].title.to_lowercase()));
+    out
 }
 
 #[cfg(test)]
@@ -150,6 +189,36 @@ mod tests {
             passkeys: Vec::new(),
             reprompt: false,
         }
+    }
+
+    fn with_url(mut i: Item, url: &str, user: &str) -> Item {
+        for f in i.fields.iter_mut() {
+            match f.key.as_str() {
+                "url" => f.value = url.into(),
+                "username" => f.value = user.into(),
+                _ => {}
+            }
+        }
+        i
+    }
+
+    #[test]
+    fn finds_duplicate_logins() {
+        let pw = "Vq7#mZ2!rLp9@xK4wT";
+        let items = vec![
+            with_url(login("A", pw, 10), "https://www.example.com/login", "Sam"),
+            with_url(login("B", pw, 30), "https://accounts.example.com", "sam "),
+            with_url(login("C", pw, 20), "https://example.org", "sam"),
+            with_url(login("D", "other password 1!", 40), "https://example.com", "sam"),
+        ];
+        let d = duplicates(&items);
+        assert_eq!(d.len(), 1);
+        // Newest first: it is the one kept.
+        assert_eq!(d[0].iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), vec!["B", "A"]);
+        // One with a passkey isn't merged away.
+        let mut with_key = items.clone();
+        with_key[0].passkeys.push(crate::vault::Passkey::default());
+        assert!(duplicates(&with_key).is_empty());
     }
 
     #[test]

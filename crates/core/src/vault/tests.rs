@@ -407,3 +407,38 @@ fn attachments_are_bound_to_vault_item_and_id() {
     assert!(v.open_attachment("item1", "att1", &bad).is_err());
     assert!(v.open_attachment("item1", "att1", &sealed[..5]).is_err());
 }
+
+#[test]
+fn merges_duplicate_logins_into_the_newest() {
+    let mut v = Vault::create(PW, FAST, &["Personal"]).unwrap();
+    let vid = v.vaults[0].id.clone();
+    let mut make = |title: &str, url: &str, tag: &str, notes: &str, t: u64| {
+        let mut i = Item::default();
+        i.vault_id = vid.clone();
+        i.title = title.into();
+        i.fields = template(ItemKind::Login);
+        for f in i.fields.iter_mut() {
+            match f.key.as_str() {
+                "url" => f.value = url.into(),
+                "username" => f.value = "sam".into(),
+                "password" => f.value = "same secret 123!".into(), // test only
+                _ => {}
+            }
+        }
+        i.tags = vec![tag.into()];
+        i.notes = notes.into();
+        i.updated = t;
+        v.add_item(i)
+    };
+    let a = make("A", "https://example.com", "work", "first", 10);
+    let b = make("B", "https://login.example.com", "home", "", 20);
+    let c = make("C", "https://other.test", "x", "", 30);
+    assert_eq!(v.merge_duplicates(&b, &[a.clone(), c.clone()], 99).unwrap(), 1);
+    let kept = v.item(&b).unwrap();
+    assert_eq!(kept.tags, vec!["home".to_string(), "work".to_string()]);
+    assert_eq!(kept.urls(), vec!["https://login.example.com".to_string(), "https://example.com".to_string()]);
+    assert_eq!(kept.notes, "first");
+    assert!(v.item(&a).unwrap().is_trashed());
+    // Not a duplicate: left alone.
+    assert!(!v.item(&c).unwrap().is_trashed());
+}

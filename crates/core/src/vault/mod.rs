@@ -541,6 +541,42 @@ impl Vault {
         before - self.items.len()
     }
 
+    /// Fold logins that are the same login saved more than once into `keep`:
+    /// it gains their tags, websites and notes (and stays a favorite or
+    /// "ask again" if any of them was), then they move to the trash, where
+    /// they can be restored for [`TRASH_DAYS`] days. Ids that aren't a
+    /// duplicate of `keep` are skipped. Returns how many moved to the trash.
+    pub fn merge_duplicates(&mut self, keep: &str, others: &[String], now: u64) -> Result<usize, VaultError> {
+        let mut moved = 0;
+        for id in others.iter().filter(|id| id.as_str() != keep) {
+            let (k, o) = (self.item(keep)?.clone(), self.item(id)?.clone());
+            if crate::health::duplicates(&[k, o.clone()]).len() != 1 {
+                continue;
+            }
+            let item = self.item_mut(keep)?;
+            for t in &o.tags {
+                if !item.tags.iter().any(|x| x.eq_ignore_ascii_case(t)) {
+                    item.tags.push(t.clone());
+                }
+            }
+            for url in o.urls() {
+                if !item.urls().contains(&url) {
+                    item.fields.push(Field::new("", "Website", FieldKind::Url, &url));
+                }
+            }
+            let notes = o.notes.trim();
+            if !notes.is_empty() && !item.notes.contains(notes) {
+                item.notes = if item.notes.trim().is_empty() { notes.to_string() } else { format!("{}\n\n{notes}", item.notes.trim_end()) };
+            }
+            item.favorite |= o.favorite;
+            item.reprompt |= o.reprompt;
+            item.updated = now;
+            self.trash_item(id, now)?;
+            moved += 1;
+        }
+        Ok(moved)
+    }
+
     /// Move an item into another vault of this file.
     pub fn move_item(&mut self, id: &str, vault_id: &str) -> Result<(), VaultError> {
         if !self.vaults.iter().any(|v| v.id == vault_id) {

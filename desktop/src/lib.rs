@@ -179,6 +179,7 @@ pub fn run() {
             commands::save_item,
             commands::confirm_item,
             commands::confirm_cancel,
+            commands::merge_duplicates,
             commands::delete_item,
             commands::restore_item,
             commands::delete_forever,

@@ -177,6 +177,8 @@ export interface HealthReport {
   weak: HealthEntry[];
   reused: { count: number; items: HealthEntry[] }[];
   old: HealthEntry[];
+  /** The first item of each group is the one kept. */
+  duplicates: { items: HealthEntry[] }[];
 }
 
 export interface TotpView {
@@ -283,6 +285,7 @@ export const api = {
   generatePassphrase: (options: PassphraseOptions) => invoke<string>("generate_passphrase", { options }),
   generatePin: (length: number) => invoke<string>("generate_pin", { length }),
   health: () => invoke<HealthReport>("health_report"),
+  mergeDuplicates: (groups: string[][]) => invoke<number>("merge_duplicates", { groups }),
   breachCheck: () => invoke<BreachReport>("breach_check"),
   updateStatus: () => invoke<{ version: string; enabled: boolean; store?: boolean }>("update_status"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),

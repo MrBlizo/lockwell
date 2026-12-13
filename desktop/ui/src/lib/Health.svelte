@@ -3,6 +3,7 @@
   import { api, errText, type BreachReport, type HealthEntry, type HealthReport } from "./api";
   import Icon from "./Icon.svelte";
   import KindIcon from "./KindIcon.svelte";
+  import { toast } from "./toast.svelte";
 
   let { onOpen, breachEnabled = false, onSettings }: { onOpen: (id: string) => void; breachEnabled?: boolean; onSettings: () => void } = $props();
 
@@ -23,18 +24,37 @@
 
   let report = $state<HealthReport | null>(null);
   let error = $state("");
-  let tab = $state<"weak" | "reused" | "old">("weak");
+  let tab = $state<"weak" | "reused" | "old" | "duplicates">("weak");
 
-  onMount(async () => {
+  async function load() {
     try {
       report = await api.health();
-      if (report.weak.length === 0) tab = report.reused.length ? "reused" : report.old.length ? "old" : "weak";
+      if (report.weak.length === 0) tab = report.reused.length ? "reused" : report.old.length ? "old" : report.duplicates.length ? "duplicates" : "weak";
     } catch (e) {
       error = errText(e);
     }
-  });
+  }
+  onMount(load);
+
+  let merging = $state(false);
+  async function merge(groups: { items: HealthEntry[] }[]) {
+    if (merging) return;
+    merging = true;
+    try {
+      const n = await api.mergeDuplicates(groups.map((g) => g.items.map((e) => e.id)));
+      toast(`${n} duplicate${n === 1 ? "" : "s"} moved to the trash (restorable for 30 days)`, "ok");
+      const keep = tab;
+      await load();
+      tab = keep;
+    } catch (e) {
+      toast(errText(e), "error");
+    } finally {
+      merging = false;
+    }
+  }
 
   const reusedCount = $derived(report ? report.reused.reduce((n, g) => n + g.count, 0) : 0);
+  const dupCount = $derived(report ? report.duplicates.reduce((n, g) => n + g.items.length - 1, 0) : 0);
   const scoreColor = $derived(!report ? "var(--border)" : report.score >= 80 ? "#2f8a5b" : report.score >= 55 ? "#d9a028" : "#c2453d");
   const R = 52;
   const C = 2 * Math.PI * R;
@@ -81,6 +101,9 @@
           <button class="tile" class:on={tab === "old"} onclick={() => (tab = "old")}>
             <span class="n" class:warn={report.old.length}>{report.old.length}</span><span>Older than a year</span>
           </button>
+          <button class="tile" class:on={tab === "duplicates"} onclick={() => (tab = "duplicates")}>
+            <span class="n" class:warn={dupCount}>{dupCount}</span><span>Duplicates</span>
+          </button>
         </div>
       </div>
     </section>
@@ -95,8 +118,22 @@
           <div class="group">Used {g.count} times</div>
           {#each g.items as e (e.id)}{@render row(e)}{/each}
         {:else}<div class="good"><Icon name="check" /> Every password is unique.</div>{/each}
-      {:else}
+      {:else if tab === "old"}
         {#each report.old as e (e.id)}{@render row(e)}{:else}<div class="good"><Icon name="check" /> All passwords were changed within the last year.</div>{/each}
+      {:else}
+        {#if report.duplicates.length}
+          <div class="dup-head">
+            <p class="muted">The same login (website, username and password) saved more than once. Cleaning up keeps the newest copy, adds the others' tags, websites and notes to it, and moves the others to the trash.</p>
+            <button class="btn primary" onclick={() => report && merge(report.duplicates)} disabled={merging}>Clean up all</button>
+          </div>
+        {/if}
+        {#each report.duplicates as g, gi (gi)}
+          <div class="group dup-group">
+            <span>{g.items.length} copies · keeps the newest</span>
+            <button class="btn small" onclick={() => merge([g])} disabled={merging}>Clean up</button>
+          </div>
+          {#each g.items as e (e.id)}{@render row(e)}{/each}
+        {:else}<div class="good"><Icon name="check" /> No duplicate logins.</div>{/each}
       {/if}
     </section>
   {/if}
@@ -131,6 +168,22 @@
 </div>
 
 <style>
+  .dup-head {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .dup-head p {
+    flex: 1;
+    margin: 0;
+  }
+  .dup-group {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
   .breach {
     padding: 18px 20px;
     display: flex;
@@ -213,7 +266,7 @@
   }
   .tiles {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 10px;
   }
   .tile {
