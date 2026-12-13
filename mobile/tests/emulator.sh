@@ -51,7 +51,8 @@ wait_for() {
     [ -n "$(find_node "$1")" ] && return 0
     # A slow emulator sometimes shows "<app> isn't responding" over everything.
     if [ -n "$(find_node "isn't responding")" ]; then
-      adb shell input tap $(find_node "Wait")
+      w=$(find_node "Wait")
+      [ -n "$w" ] && adb shell input tap $w
       sleep 2
       continue
     fi
@@ -76,6 +77,23 @@ tap() {
   adb shell input tap $(find_node "$1")
   sleep 1
 }
+# The first-run setup after creating a vault: skip what's left of it.
+finish_setup() {
+  for _ in $(seq 1 10); do
+    if [ -n "$(find_node "Start using Lockwell")" ]; then
+      tap "Start using Lockwell"
+      return 0
+    fi
+    for b in "Not now" "Skip"; do
+      if [ -n "$(find_node "$b")" ]; then
+        tap "$b"
+        continue 2
+      fi
+    done
+    sleep 2
+  done
+  fail "the first-run setup didn't finish"
+}
 type_text() {
   adb shell input text "$1"
   sleep 0.5
@@ -99,6 +117,20 @@ tap "class:android.widget.EditText#2"
 type_text "$PW"
 tap "I understand"
 tap "Create vault"
+echo "ok"
+
+echo "== setup: one tap makes Lockwell the autofill service"
+tap "Use Lockwell for autofill" 60
+# Android's "Make sure you trust this app".
+tap "OK" 20
+sleep 2
+# Android may store the short or the full class name.
+case "$(adb shell settings get secure autofill_service | tr -d '\r')" in
+  "$PKG/.LockwellAutofillService" | "$PKG/$PKG.LockwellAutofillService") ;;
+  *) fail "the one-tap setup didn't choose Lockwell" ;;
+esac
+echo "ok: Lockwell is the autofill service"
+finish_setup
 wait_for "Your vault is empty" 60
 echo "ok"
 
@@ -180,6 +212,7 @@ if [ -n "$RELEASE" ]; then
   type_text "$PW"
   tap "I understand"
   tap "Create vault"
+  finish_setup
   wait_for "Your vault is empty" 60
   tap "New item"
   tap "Login"
