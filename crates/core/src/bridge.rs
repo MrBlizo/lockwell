@@ -137,6 +137,9 @@ pub struct MatchItem {
     /// Same host (not only the same site).
     pub exact: bool,
     pub has_totp: bool,
+    /// "Ask again": filling it needs a confirmation in Lockwell.
+    #[serde(default)]
+    pub reprompt: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -200,6 +203,9 @@ pub enum ErrorCode {
     AlreadyRegistered,
     /// Passkeys: no supported algorithm (WebAuthn's NotSupportedError).
     NotSupported,
+    /// The item asks again: the person has to confirm in Lockwell first
+    /// (Lockwell is showing the prompt); ask again shortly.
+    Reprompt,
     Internal,
 }
 

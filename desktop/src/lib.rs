@@ -108,6 +108,14 @@ fn serve(app: AppHandle, mut conn: lockwell_winpipe::Connection) {
                         }
                         let _ = app.emit("unlock-request", ());
                     }
+                    crate::bridge::Notice::Confirm { item_id, title } => {
+                        if let Some(w) = app.get_webview_window("main") {
+                            let _ = w.unminimize();
+                            let _ = w.show();
+                            let _ = w.set_focus();
+                        }
+                        let _ = app.emit("reprompt-request", serde_json::json!({ "item_id": item_id, "title": title }));
+                    }
                 };
                 crate::bridge::handle(&st, env, &notify)
             }
@@ -169,6 +177,8 @@ pub fn run() {
             commands::copy_text,
             commands::totp_code,
             commands::save_item,
+            commands::confirm_item,
+            commands::confirm_cancel,
             commands::delete_item,
             commands::restore_item,
             commands::delete_forever,

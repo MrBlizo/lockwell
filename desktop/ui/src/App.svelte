@@ -6,6 +6,8 @@
   import Vault from "./lib/Vault.svelte";
   import TitleBar from "./lib/TitleBar.svelte";
   import Icon from "./lib/Icon.svelte";
+  import Reprompt from "./lib/Reprompt.svelte";
+  import { askConfirm } from "./lib/reprompt.svelte";
   import { toasts, toast } from "./lib/toast.svelte";
   import { updates, loadUpdateStatus, announce, installUpdate } from "./lib/updates.svelte";
   import type { UpdateInfo } from "./lib/api";
@@ -57,6 +59,10 @@
         if (e.payload === "browser") toast("Saved from your browser", "ok");
       }),
       listen<string>("vault-notice", (e) => toast(e.payload, "error", 15000)),
+      // The browser extension wants to fill an "ask again" item.
+      listen<{ item_id: string; title: string }>("reprompt-request", (e) => {
+        askConfirm(e.payload.item_id, e.payload.title, true).then((ok) => ok && toast("Confirmed. Lockwell is filling it in your browser.", "ok"));
+      }),
     ];
     return () => subs.forEach((s) => s.then((f) => f()));
   });
@@ -95,6 +101,7 @@
       <div class="boot"></div>
     {:else if status.state === "unlocked" && settings}
       <Vault {settings} demo={status.demo} location={status.location} {vaultTick} onLocked={refresh} onSettings={updateSettings} onRefresh={refresh} />
+      <Reprompt quickUnlock={status.quick_unlock} />
     {:else if status.state === "missing"}
       <div class="missing">
         <div class="missing-card card">

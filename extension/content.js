@@ -482,7 +482,7 @@
         img.src = icon;
       }
       const txt = el("span");
-      txt.append(el("div", "t", it.title), el("div", "s", it.username || "No username"));
+      txt.append(el("div", "t", it.title), el("div", "s", (it.username || "No username") + (it.reprompt ? " · confirm in Lockwell" : "")));
       b.append(av, txt);
       b.addEventListener("click", async () => {
         menu.classList.remove("on");

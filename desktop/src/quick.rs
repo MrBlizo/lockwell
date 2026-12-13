@@ -89,6 +89,9 @@ pub async fn quick_open_main(app: AppHandle) -> Res<()> {
 pub async fn quick_copy(app: AppHandle, state: State<'_, AppState>, item_id: String, what: String) -> Res<u32> {
     let value = state.with_vault(false, |v| {
         let item = v.item(&item_id).map_err(|e| e.to_string())?;
+        if what != "username" {
+            state.check_reprompt(item)?;
+        }
         let value = match what.as_str() {
             "username" => item.field_value("username").to_string(),
             "password" => item.primary_secret().map(|f| f.value.clone()).unwrap_or_default(),

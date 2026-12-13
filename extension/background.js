@@ -100,8 +100,20 @@ async function target(sender, tabId) {
   return tab ? { tabId: tab.id, origin: originOf(tab.url) } : null;
 }
 
+// "Ask again" items: Lockwell asks the person to confirm; ask every second
+// until they do, cancel, or two minutes pass.
+async function confirmed(req) {
+  let r = await native(req);
+  for (let i = 0; i < 120 && r.type === "error" && r.code === "reprompt"; i++) {
+    await new Promise((ok) => setTimeout(ok, 1000));
+    r = await native(req);
+  }
+  if (r.type === "error" && r.code === "reprompt") return { type: "error", code: "denied", message: "Not filled: it wasn't confirmed in Lockwell." };
+  return r;
+}
+
 async function fillInto(tabId, origin, itemId) {
-  const r = await native({ type: "fill", origin, item_id: itemId });
+  const r = await confirmed({ type: "fill", origin, item_id: itemId });
   if (r.type !== "credentials") return r;
   // Check the tab is still on the same origin before handing it the password.
   const tab = await chrome.tabs.get(tabId);
@@ -138,6 +150,8 @@ async function offerSave(t, username, password) {
   let kind = "new";
   if (m.type === "matches") {
     const same = m.items.find((i) => i.username.toLowerCase() === (username || "").trim().toLowerCase());
+    // An "ask again" login isn't read just to compare: nothing is offered for it.
+    if (same?.reprompt) return { show: null };
     if (same) {
       const r = await native({ type: "fill", origin: t.origin, item_id: same.id });
       if (r.type === "credentials" && r.password === password) return { show: null };
@@ -244,7 +258,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Only to the top frame of the tab that asked, with the origin the browser reports.
         const t = await target(sender);
         if (!sender.tab || !t?.origin) return { type: "error", code: "bad_request", message: "This page can't be filled." };
-        return native({ type: msg.cmd === "fill-card" ? "fill_card" : "fill_identity", origin: t.origin, item_id: String(msg.itemId || "") });
+        return confirmed({ type: msg.cmd === "fill-card" ? "fill_card" : "fill_identity", origin: t.origin, item_id: String(msg.itemId || "") });
       }
       case "remember-username": {
         const t = await target(sender);
@@ -293,7 +307,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "passkey-get": {
         const t = await target(sender);
         if (!sender.tab || !t?.origin) return { type: "error", code: "not_allowed", message: "Passkeys only work on websites." };
-        return native({ type: "passkey_get", origin: t.origin, rp_id: msg.rp_id ?? null, credential_id: String(msg.credential_id || ""), challenge: String(msg.challenge || "") });
+        return confirmed({ type: "passkey_get", origin: t.origin, rp_id: msg.rp_id ?? null, credential_id: String(msg.credential_id || ""), challenge: String(msg.challenge || "") });
       }
       case "trust-site": {
         const t = await target(sender);

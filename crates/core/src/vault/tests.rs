@@ -31,6 +31,7 @@ fn sample_item(vault_id: &str, title: &str, password: &str) -> Item {
         history: Vec::new(),
         attachments: Vec::new(),
         passkeys: Vec::new(),
+        reprompt: false,
     }
 }
 

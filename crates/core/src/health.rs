@@ -148,6 +148,7 @@ mod tests {
             history: Vec::new(),
             attachments: Vec::new(),
             passkeys: Vec::new(),
+            reprompt: false,
         }
     }
 

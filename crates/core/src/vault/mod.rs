@@ -355,7 +355,7 @@ impl Vault {
     /// the vault key, which would keep decrypting the current file for ever.
     /// Callers must save right after this and discard older copies they keep.
     /// Check `password` against the current header (constant-time on the key).
-    fn verify_password(&self, password: &[u8]) -> Result<(), VaultError> {
+    pub fn verify_password(&self, password: &[u8]) -> Result<(), VaultError> {
         let salt = B64.decode(&self.header.kdf.salt).map_err(|_| VaultError::Corrupt("bad salt".into()))?;
         let kek = crypto::derive_key(password, &salt, &self.header.kdf.params)?;
         let hb = header_bytes(&self.header)?;

@@ -48,7 +48,31 @@ pub struct AppState {
     /// made on other computers), and the file's size and time at that moment.
     sync_base: Mutex<Option<SyncBase>>,
     disk_stamp: Mutex<Option<(u64, u128)>>,
+    /// "Ask again" items the person confirmed, and when. A confirmation lasts
+    /// [`REPROMPT_GRACE`]; locking forgets them.
+    confirmed: Mutex<HashMap<String, std::time::Instant>>,
+    /// "Ask again" prompts shown for the browser: when, and whether the person
+    /// cancelled it. The extension asks again every second while it waits.
+    browser_asks: Mutex<HashMap<String, (std::time::Instant, bool)>>,
 }
+
+/// What a browser request for an "ask again" item should do now.
+#[derive(Debug, PartialEq, Eq)]
+pub enum BrowserAsk {
+    Confirmed,
+    /// Show the prompt (the first request).
+    Ask,
+    /// The prompt is showing; keep waiting.
+    Waiting,
+    /// The person cancelled the prompt.
+    Cancelled,
+}
+
+/// What a command answers when an "ask again" item needs confirming first.
+/// The window shows the prompt and calls the command again.
+pub const REPROMPT: &str = "lockwell:reprompt";
+/// How long one confirmation lasts (so revealing and then copying asks once).
+pub const REPROMPT_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// What a sync check found.
 #[derive(Debug, PartialEq, Eq)]
@@ -80,6 +104,8 @@ impl AppState {
             bridge_error: Mutex::new(None),
             icons: Mutex::new(None),
             sync_base: Mutex::new(None),
+            confirmed: Mutex::new(HashMap::new()),
+            browser_asks: Mutex::new(HashMap::new()),
             disk_stamp: Mutex::new(None),
         }
     }
@@ -299,10 +325,59 @@ impl AppState {
         *self.icons.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.sync_base.lock().unwrap_or_else(|p| p.into_inner()) = None;
         *self.disk_stamp.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        self.confirmed.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.browser_asks.lock().unwrap_or_else(|p| p.into_inner()).clear();
         if let Some(seq) = self.clip_seq.lock().unwrap_or_else(|p| p.into_inner()).take() {
             platform::clear_clipboard_if(self.hwnd.load(Ordering::Relaxed), seq);
         }
         was
+    }
+
+    /// Ok when `item` doesn't ask again, or the person confirmed it within the last minute.
+    pub fn check_reprompt(&self, item: &Item) -> Res<()> {
+        if !item.reprompt {
+            return Ok(());
+        }
+        let confirmed = self.confirmed.lock().unwrap_or_else(|p| p.into_inner());
+        match confirmed.get(&item.id) {
+            Some(t) if t.elapsed() < REPROMPT_GRACE => Ok(()),
+            _ => Err(REPROMPT.into()),
+        }
+    }
+
+    pub fn mark_confirmed(&self, item_id: &str) {
+        let mut confirmed = self.confirmed.lock().unwrap_or_else(|p| p.into_inner());
+        confirmed.retain(|_, t| t.elapsed() < REPROMPT_GRACE);
+        confirmed.insert(item_id.to_string(), std::time::Instant::now());
+        self.browser_asks.lock().unwrap_or_else(|p| p.into_inner()).remove(item_id);
+    }
+
+    /// For a browser request on an "ask again" item: whether to fill, show the
+    /// prompt, keep waiting, or stop because the person cancelled.
+    pub fn browser_ask(&self, item: &Item) -> BrowserAsk {
+        if self.check_reprompt(item).is_ok() {
+            return BrowserAsk::Confirmed;
+        }
+        let mut asks = self.browser_asks.lock().unwrap_or_else(|p| p.into_inner());
+        asks.retain(|_, (t, _)| t.elapsed() < std::time::Duration::from_secs(150));
+        match asks.get(&item.id) {
+            Some((_, true)) => {
+                asks.remove(&item.id);
+                BrowserAsk::Cancelled
+            }
+            Some(_) => BrowserAsk::Waiting,
+            None => {
+                asks.insert(item.id.clone(), (std::time::Instant::now(), false));
+                BrowserAsk::Ask
+            }
+        }
+    }
+
+    /// The person closed the prompt without confirming.
+    pub fn cancel_browser_ask(&self, item_id: &str) {
+        if let Some(a) = self.browser_asks.lock().unwrap_or_else(|p| p.into_inner()).get_mut(item_id) {
+            a.1 = true;
+        }
     }
 
     pub fn copy(&self, app: &AppHandle, text: &str) -> Res<u32> {
@@ -359,6 +434,7 @@ pub struct ItemSummary {
     trashed: u64,
     has_totp: bool,
     has_password: bool,
+    reprompt: bool,
 }
 
 #[derive(Serialize)]
@@ -390,6 +466,7 @@ pub struct ItemView {
     icon_host: Option<String>,
     attachments: Vec<crate::attachments::AttachmentView>,
     passkeys: Vec<PasskeyView>,
+    reprompt: bool,
 }
 
 /// A passkey on an item, without its key.
@@ -441,6 +518,7 @@ fn item_view(i: &Item) -> ItemView {
             .iter()
             .map(|p| PasskeyView { credential_id: p.credential_id.clone(), rp_id: p.rp_id.clone(), user_name: p.user_name.clone(), created: p.created })
             .collect(),
+        reprompt: i.reprompt,
     }
 }
 
@@ -459,6 +537,7 @@ fn summary(i: &Item) -> ItemSummary {
         trashed: i.trashed,
         has_totp: i.fields.iter().any(|f| f.kind == FieldKind::Totp && !f.value.is_empty()),
         has_password: i.primary_secret().map(|f| !f.value.is_empty()).unwrap_or(false),
+        reprompt: i.reprompt,
     }
 }
 
@@ -761,6 +840,9 @@ pub async fn reveal_field(state: State<'_, AppState>, item_id: String, field_id:
     state.with_vault(false, |v| {
         let item = v.item(&item_id).map_err(err)?;
         let f = item.fields.iter().find(|f| f.id == field_id).ok_or("That field was not found.")?;
+        if f.kind.is_secret() {
+            state.check_reprompt(item)?;
+        }
         Ok(f.value.clone())
     })
 }
@@ -770,6 +852,9 @@ pub async fn copy_field(app: AppHandle, state: State<'_, AppState>, item_id: Str
     let value = state.with_vault(false, |v| {
         let item = v.item(&item_id).map_err(err)?;
         let f = item.fields.iter().find(|f| f.id == field_id).ok_or("That field was not found.")?;
+        if f.kind.is_secret() {
+            state.check_reprompt(item)?;
+        }
         if f.kind == FieldKind::Totp {
             let cfg = totp::parse(&f.value).ok_or("This one-time password secret isn't valid.")?;
             return Ok(Zeroizing::new(totp::totp_at(&cfg, now())));
@@ -785,6 +870,7 @@ pub async fn copy_primary(app: AppHandle, state: State<'_, AppState>, item_id: S
     let value = state.with_vault(false, |v| {
         let item = v.item(&item_id).map_err(err)?;
         let f = item.primary_secret().filter(|f| !f.value.is_empty()).ok_or("This item has no password to copy.")?;
+        state.check_reprompt(item)?;
         Ok(Zeroizing::new(f.value.clone()))
     })?;
     state.copy(&app, &value)
@@ -841,6 +927,8 @@ pub struct ItemInput {
     notes: String,
     #[serde(default)]
     fields: Vec<FieldInput>,
+    #[serde(default)]
+    reprompt: bool,
 }
 
 impl Drop for FieldInput {
@@ -900,6 +988,7 @@ pub fn apply_item_input(v: &mut Vault, input: &mut ItemInput, t: u64) -> Res<Str
     item.tags = tags;
     item.notes = std::mem::take(&mut input.notes);
     item.fields = fields;
+    item.reprompt = input.reprompt;
     match existing {
         Some(old) => {
             let old_secret = old.primary_secret().map(|f| Zeroizing::new(f.value.clone()));
@@ -934,7 +1023,51 @@ pub fn apply_item_input(v: &mut Vault, input: &mut ItemInput, t: u64) -> Res<Str
 
 #[tauri::command]
 pub async fn save_item(state: State<'_, AppState>, mut input: ItemInput) -> Res<String> {
-    state.with_vault(true, |v| apply_item_input(v, &mut input, now()))
+    state.with_vault(true, |v| {
+        // Turning "ask again" off needs the same confirmation as showing the secret.
+        if let Some(id) = input.id.as_deref().filter(|s| !s.is_empty()) {
+            let old = v.item(id).map_err(err)?;
+            if old.reprompt && !input.reprompt {
+                state.check_reprompt(old)?;
+            }
+        }
+        apply_item_input(v, &mut input, now())
+    })
+}
+
+/// The confirm prompt was closed without confirming.
+#[tauri::command]
+pub async fn confirm_cancel(state: State<'_, AppState>, item_id: String) -> Res<()> {
+    state.cancel_browser_ask(&item_id);
+    Ok(())
+}
+
+/// Confirm it's you for an "ask again" item: with Windows Hello when
+/// `password` is None, otherwise with the master password.
+#[tauri::command]
+pub async fn confirm_item(state: State<'_, AppState>, item_id: String, password: Option<String>) -> Res<()> {
+    state.with_vault_ro(|v| v.item(&item_id).map(|_| ()).map_err(err))??;
+    match password.map(Zeroizing::new) {
+        Some(pw) => {
+            let ok = state.with_vault_ro(|v| v.verify_password(pw.as_bytes()).is_ok())?;
+            if !ok {
+                return Err("That isn't your master password.".into());
+            }
+        }
+        None => {
+            let q = QuickUnlock::load(&state.dir).ok_or("Windows Hello isn't set up for Lockwell. Use your master password.")?;
+            use base64::Engine;
+            let challenge = base64::engine::general_purpose::STANDARD.decode(&q.challenge).map_err(|_| "The Windows Hello setting is damaged.")?;
+            let name = q.credential.clone();
+            let sig = tauri::async_runtime::spawn_blocking(move || hello::sign(&name, &challenge, false)).await.map_err(err)??;
+            let kek = hello::key_from_signature(&sig);
+            // The signature must open this vault, as it does when unlocking.
+            let bytes = Zeroizing::new(std::fs::read(state.vault_file()).map_err(|e| VaultError::Io(e.to_string()).to_string())?);
+            Vault::open_with_unlock_key(&bytes, &kek, &q.wrapped).map_err(|_| "Windows Hello couldn't confirm it's you. Use your master password.")?;
+        }
+    }
+    state.mark_confirmed(&item_id);
+    Ok(())
 }
 
 /// Move an item to the trash (restorable for 30 days).
@@ -996,6 +1129,7 @@ pub async fn passkey_delete(state: State<'_, AppState>, item_id: String, credent
 pub async fn reveal_history(state: State<'_, AppState>, item_id: String, index: usize) -> Res<String> {
     state.with_vault(false, |v| {
         let item = v.item(&item_id).map_err(err)?;
+        state.check_reprompt(item)?;
         item.history.get(index).map(|h| h.value.clone()).ok_or_else(|| "That earlier password was not found.".into())
     })
 }
@@ -1004,6 +1138,7 @@ pub async fn reveal_history(state: State<'_, AppState>, item_id: String, index: 
 pub async fn copy_history(app: AppHandle, state: State<'_, AppState>, item_id: String, index: usize) -> Res<u32> {
     let value = state.with_vault(false, |v| {
         let item = v.item(&item_id).map_err(err)?;
+        state.check_reprompt(item)?;
         item.history.get(index).map(|h| Zeroizing::new(h.value.clone())).ok_or_else(|| "That earlier password was not found.".to_string())
     })?;
     state.copy(&app, &value)
@@ -1392,6 +1527,7 @@ mod tests {
             favorite: false,
             tags: vec![" b ".into(), "A".into(), "a".into()],
             notes: String::new(),
+            reprompt: false,
             fields: i
                 .fields
                 .iter()
