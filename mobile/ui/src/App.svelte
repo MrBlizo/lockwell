@@ -10,6 +10,7 @@
   import Settings from "./lib/Settings.svelte";
   import Setup from "./lib/Setup.svelte";
   import Reprompt from "./lib/Reprompt.svelte";
+  import { checkUpdates } from "./lib/updates.svelte";
   import Unlock from "./lib/Unlock.svelte";
   import Welcome from "./lib/Welcome.svelte";
   import { api, message, type ItemKind, type ItemSummary, type Outcome, type Status } from "./lib/api";
@@ -82,6 +83,7 @@
     if (status.unlocked) {
       // First unlock after installing, and Lockwell isn't the autofill service yet.
       if (!setupSeen() && status.autofill.supported && !status.autofill.enabled) setupOpen = true;
+      if (status.auto_update) checkUpdates();
       items = await api.items();
     } else {
       items = [];

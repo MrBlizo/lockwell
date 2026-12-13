@@ -63,11 +63,13 @@ pub struct Settings {
     pub pending_upload: bool,
     /// Last time the vault was in step with OneDrive (seconds).
     pub last_sync: u64,
+    /// Look for a new version on GitHub (once a day, while the app is open).
+    pub auto_update: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { auto_lock_minutes: 5, onedrive: None, pending_upload: false, last_sync: 0 }
+        Settings { auto_lock_minutes: 5, onedrive: None, pending_upload: false, last_sync: 0, auto_update: true }
     }
 }
 

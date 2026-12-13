@@ -3,6 +3,7 @@
   import Icon from "./Icon.svelte";
   import { api, kindIcon, kindLabel, message, type ItemKind, type ItemSummary } from "./api";
   import { show } from "./toast.svelte";
+  import { installUpdate, updates } from "./updates.svelte";
 
   let {
     items,
@@ -98,6 +99,16 @@
   {/if}
   {#if syncProblem}
     <div style="padding:0 16px"><div class="banner"><Icon name="alert" /> <span>{syncProblem}</span></div></div>
+  {/if}
+  {#if updates.available}
+    <div style="padding:0 16px">
+      <button class="banner tip" disabled={updates.installing} onclick={installUpdate}>
+        <Icon name="download" />
+        <span>
+          {#if updates.installing}Downloading Lockwell {updates.available.version}…{:else}Lockwell {updates.available.version} is available. Tap to update.{/if}
+        </span>
+      </button>
+    </div>
   {/if}
   <div class="scroll" style="padding-bottom:96px">
     {#if shown.length}

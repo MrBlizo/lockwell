@@ -75,6 +75,7 @@ pub struct Status {
     /// Signed in, but no vault file chosen yet.
     onedrive_signed_in: bool,
     auto_lock_minutes: u32,
+    auto_update: bool,
     version: &'static str,
 }
 
@@ -100,6 +101,7 @@ pub async fn status<R: Runtime>(app: AppHandle<R>) -> Res<Status> {
             }),
             onedrive_signed_in: signed_in,
             auto_lock_minutes: s.auto_lock_minutes,
+            auto_update: s.auto_update,
             version: env!("CARGO_PKG_VERSION"),
         })
     })
@@ -398,6 +400,26 @@ pub async fn generate(request: GenerateRequest) -> Res<String> {
 }
 
 // ------------------------------------------------------------------ settings
+
+#[tauri::command]
+pub async fn set_auto_update(on: bool) -> Res<()> {
+    c()?.update_settings(|s| s.auto_update = on).map(|_| ())
+}
+
+/// A newer Android app on GitHub, if there is one.
+#[tauri::command]
+pub async fn update_check() -> Res<Option<crate::updates::Update>> {
+    blocking(crate::updates::check).await
+}
+
+/// Download the APK, check its SHA-256, and open Android's installer.
+#[tauri::command]
+pub async fn update_install<R: Runtime>(app: AppHandle<R>, url: String, sha256: String) -> Res<()> {
+    if !url.starts_with(crate::updates::DOWNLOADS) || sha256.len() != 64 {
+        return Err("That isn't a Lockwell update.".into());
+    }
+    blocking(move || device::install_update(&app, &url, &sha256)).await
+}
 
 #[tauri::command]
 pub async fn set_auto_lock(minutes: u32) -> Res<()> {

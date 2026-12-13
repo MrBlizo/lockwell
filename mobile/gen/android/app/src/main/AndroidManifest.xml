@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- To install Lockwell's own updates from its GitHub releases (Android asks the person). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- To read Chrome's "Autofill using another service" setting (as Chrome documents). -->
     <uses-permission android:name="android.permission.READ_USER_DICTIONARY" />
     <!-- To tell whether the app being filled came from an app store (matching apps by name). -->

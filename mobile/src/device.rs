@@ -99,6 +99,16 @@ pub fn open_chrome_autofill_settings<R: Runtime>(app: &AppHandle<R>) -> Res<()> 
     run::<R, serde_json::Value>(app, "openChromeAutofillSettings", ()).map(|_| ())
 }
 
+/// Download an update, check it, and open Android's installer (asks the person).
+pub fn install_update<R: Runtime>(app: &AppHandle<R>, url: &str, sha256: &str) -> Res<()> {
+    #[derive(Serialize)]
+    struct P<'a> {
+        url: &'a str,
+        sha256: &'a str,
+    }
+    run::<R, serde_json::Value>(app, "installUpdate", P { url, sha256 }).map(|_| ())
+}
+
 /// The plugin, registered with the app.
 pub fn plugin<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("lockwell")

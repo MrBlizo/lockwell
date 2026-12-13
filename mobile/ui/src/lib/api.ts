@@ -94,7 +94,16 @@ export interface Status {
   onedrive: OneDriveStatus | null;
   onedrive_signed_in: boolean;
   auto_lock_minutes: number;
+  auto_update: boolean;
   version: string;
+}
+
+export interface Update {
+  version: string;
+  apk_url: string;
+  sha256: string;
+  size: number;
+  page: string;
 }
 
 export interface Strength {
@@ -153,6 +162,9 @@ export const api = {
   reveal: (itemId: string, fieldId: string) => guarded(itemId, () => invoke<string>("reveal", { itemId, fieldId })),
   copyField: (itemId: string, fieldId: string) => guarded(itemId, () => invoke<void>("copy_field", { itemId, fieldId })),
   copyText: (text: string, sensitive: boolean) => invoke<void>("copy_text", { text, sensitive }),
+  updateCheck: () => invoke<Update | null>("update_check"),
+  updateInstall: (url: string, sha256: string) => invoke<void>("update_install", { url, sha256 }),
+  setAutoUpdate: (on: boolean) => invoke<void>("set_auto_update", { on }),
   totp: (itemId: string) => invoke<TotpView | null>("totp_code", { itemId }),
   template: (kind: ItemKind) => invoke<{ key: string; label: string; kind: FieldKind }[]>("item_template", { kind }),
   saveItem: (input: ItemInput) => (input.id ? guarded(input.id, () => invoke<string>("save_item", { input })) : invoke<string>("save_item", { input })),

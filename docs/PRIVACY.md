@@ -28,6 +28,7 @@ Each of these can be turned off in Settings:
 - **OneDrive**, only if you sign in: you sign in with Microsoft in your browser, and Lockwell gets permission to read and write your OneDrive files so it can download and upload the encrypted vault file you choose. It reads nothing else. Lockwell keeps the sign-in encrypted with your vault. Microsoft's privacy policy applies to OneDrive.
 - **Autofill**, only if you choose Lockwell as the phone's autofill service: Android shows Lockwell which login fields an app or web page has, the app's name and the website's address, so Lockwell can offer matching logins. When you save a login, the username and password you typed go into your vault. Nothing goes to the developer or any other server.
 - Fingerprint unlock uses Android's own fingerprint check; Lockwell never receives your fingerprint.
+- **Updates**, unless you turn the check off in Settings: once a day the app asks GitHub for Lockwell's latest release, and downloads the new app from GitHub when you tap Update. GitHub sees your phone's IP address, as with any download. GitHub's privacy statement applies.
 
 ## The browser extension
 

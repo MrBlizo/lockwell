@@ -9,6 +9,7 @@ mod device;
 mod jni;
 pub mod onedrive;
 pub mod sync;
+pub mod updates;
 pub mod views;
 
 use tauri::Manager;
@@ -51,6 +52,9 @@ pub fn run() {
             commands::unlock_fingerprint,
             commands::lock,
             commands::confirm_item,
+            commands::set_auto_update,
+            commands::update_check,
+            commands::update_install,
             commands::app_hidden,
             commands::app_visible,
             commands::fingerprint_enable,

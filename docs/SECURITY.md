@@ -427,5 +427,16 @@ person has a login for (section 8's look-alike check), Lockwell shows a warning 
 nothing. Saving a typed login goes through the same screen; the typed password is kept in the
 app's memory only (not in the intent Android holds) until it is saved.
 
+**Ask again.** An item marked "ask again" needs the fingerprint or the master password before its
+secrets are shown, copied or filled, even while the vault is open (unlocking counts for a minute).
+Autofill suggests it with a lock and asks first; the confirmation is checked in Rust (the fingerprint
+key must open the vault file, like unlocking does).
+
 **Updates.** The APK on GitHub is signed with Lockwell's release key (always the same, or Android
-refuses the update). Android itself checks that signature before installing an update.
+refuses the update). Android itself checks that signature before installing an update. With
+"Check for updates automatically" on (the default), the app asks GitHub's API for the latest release
+of MrBlizo/lockwell once a day while it is open. When that release has a newer Android app, the app
+offers it; tapping Update downloads the APK from the release over https (GitHub's file host), checks
+its SHA-256 against `SHA256SUMS-android.txt` from the same release, and opens Android's installer,
+which asks the person. Installing needs Android's "install unknown apps" permission for Lockwell,
+which the person grants in Android's settings the first time.
