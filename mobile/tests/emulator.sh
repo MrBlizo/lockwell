@@ -74,8 +74,17 @@ wait_for() {
 }
 tap() {
   wait_for "$1" "${2:-30}"
-  adb shell input tap $(find_node "$1")
-  sleep 1
+  # Reading the screen sometimes comes back empty on a busy emulator: read again.
+  for _ in 1 2 3 4 5; do
+    at=$(find_node "$1")
+    if [ -n "$at" ]; then
+      adb shell input tap $at
+      sleep 1
+      return 0
+    fi
+    sleep 1
+  done
+  fail "\"$1\" vanished before it could be tapped"
 }
 # The first-run setup after creating a vault: skip what's left of it.
 finish_setup() {
