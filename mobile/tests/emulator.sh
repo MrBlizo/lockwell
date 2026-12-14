@@ -57,7 +57,8 @@ wait_for() {
       continue
     fi
     # Something else came to the front (the home screen recovering): bring Lockwell back.
-    if [ $((i % 5)) -eq 0 ] && ! adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | grep -q "$PKG"; then
+    # (Not while Android's own settings are expected in front: NO_REFOCUS.)
+    if [ -z "${NO_REFOCUS:-}" ] && [ $((i % 5)) -eq 0 ] && ! adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | grep -q "$PKG"; then
       adb shell am start -n "$PKG/${FRONT:-.MainActivity}" >/dev/null
       sleep 2
     fi
@@ -130,8 +131,23 @@ echo "ok"
 
 echo "== setup: one tap makes Lockwell the autofill service"
 tap "Use Lockwell for autofill" 60
-# Android's "Make sure you trust this app".
-tap "OK" 20
+# Android answers with "Make sure you trust this app" (OK), or first with its
+# list of autofill services (choose Lockwell). Android's window stays in front.
+NO_REFOCUS=1
+for _ in $(seq 1 20); do
+  if [ -n "$(find_node "OK")" ]; then
+    tap "OK"
+    break
+  fi
+  if [ -n "$(find_node "Lockwell")" ] && [ -z "$(find_node "Use Lockwell for autofill")" ]; then
+    tap "Lockwell"
+    continue
+  fi
+  sleep 1
+done
+unset NO_REFOCUS
+echo "---- after Android's prompt ----"
+dump | tr '>' '\n' | grep -oE 'text="[^"]+"' | head -20
 sleep 2
 # Android may store the short or the full class name.
 case "$(adb shell settings get secure autofill_service | tr -d '\r')" in
