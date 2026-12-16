@@ -33,7 +33,7 @@ zeroize.workspace = true
 secrecy = "0.10"
 base64 = "0.22"
 sha2 = "0.10"
-png = "0.17"
+png = "0.18"
 # Used for the opt-in breach check and for website icons (each site is asked for its own).
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
 url = "2"
