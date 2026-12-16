@@ -160,6 +160,20 @@ matching (subdomains, public suffixes, ports, IPs, http/https), the breach-check
 the browser bridge: unknown extensions refused, pairing (approve, refuse, re-ask), nothing while
 locked, no fill for the wrong site, save-or-update with history.
 
+Leak tests (`crates/core/tests/leaks.rs`) fill a vault with every kind of data, each holding a
+unique marker (title, username, password, website, notes, one-time-password secret, card number,
+custom field, tag, old password, passkey key and user, attachment name, vault name), then search
+every byte of the vault file, a backup, an encrypted side file, an encrypted attachment and the
+Windows Hello / fingerprint key for each marker as UTF-8, UTF-16, hex, base64 and base64url, in any
+letter case. A further test proves the search does catch a marker that is present.
+
+The **Security checks** workflow runs on every change and weekly: it fails if a private key,
+access token, signing file or vault file is ever committed (`scripts/check-secrets.py`), runs
+`cargo audit` on both Rust workspaces and `npm audit` on both interfaces, and runs the leak tests.
+Every GitHub Action the workflows use is pinned to a commit, checkouts don't keep the GitHub token,
+and Dependabot proposes dependency updates weekly. How to report a problem privately is in
+[.github/SECURITY.md](../.github/SECURITY.md).
+
 ## 6. Known limitations
 
 * **Code running as you wins.** Malware with your Windows user rights can read Lockwell's memory

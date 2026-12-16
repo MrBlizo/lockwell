@@ -193,7 +193,7 @@ fn cbor_text(out: &mut Vec<u8>, s: &str) {
 
 /// The public key as a COSE_Key (EC2, ES256, P-256).
 fn cose_key(key: &SigningKey) -> Vec<u8> {
-    let point = key.verifying_key().to_encoded_point(false);
+    let point = key.verifying_key().to_sec1_point(false);
     let (x, y) = (point.x().expect("uncompressed point"), point.y().expect("uncompressed point"));
     let mut out = Vec::new();
     cbor_head(&mut out, 5, 5);
@@ -258,7 +258,15 @@ pub fn create_checked<'a>(
     }
     let client_data_json = client_data("webauthn.create", &req.challenge, origin)?;
 
-    let key = SigningKey::random(&mut OsRng);
+    // A fresh key from the operating system's random source (out-of-range
+    // values are vanishingly rare; draw again then).
+    let key = loop {
+        let mut seed = Zeroizing::new([0u8; 32]);
+        OsRng.fill_bytes(seed.as_mut());
+        if let Ok(k) = SigningKey::from_slice(seed.as_ref()) {
+            break k;
+        }
+    };
     let mut cred_id = [0u8; 16];
     OsRng.fill_bytes(&mut cred_id);
     let cose = cose_key(&key);
@@ -439,6 +447,19 @@ mod tests {
         vk.verify(&signed, &Signature::from_der(&B64URL.decode(&a.signature).unwrap()).unwrap()).unwrap();
         // Another site's passkey: refused.
         assert!(assert_checked(&pk, app, "other.test", &b64(b"c4"), None).is_err());
+    }
+
+    /// Passkeys already in vaults hold PKCS#8 keys made by earlier versions
+    /// (p256 0.13). This one, made by 1.5.0 for testing only, must still sign.
+    #[test]
+    fn signs_with_a_standard_pkcs8_key() {
+        let mut pk = Passkey::default();
+        pk.rp_id = "example.com".into();
+        pk.credential_id = "dGVzdA".into();
+        pk.private_key = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg9yQrtfMHqCY7w8SazfCpTfCTSsAZ4Ay0dCGNbCrgn3ChRANCAARIVvzSaMRvAwZCouQjxD1IBbSie8hodU8sTHF_U0wsUn4Lx8bdmQtSx4asrEz0W55OdVnCnqrVH582Tf0DSTb3".into();
+        pk.user_handle = "dQ".into();
+        let a = assert(&pk, "https://example.com", None, &b64(b"challenge")).unwrap();
+        assert!(!a.signature.is_empty());
     }
 
     #[test]

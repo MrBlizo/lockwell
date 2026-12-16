@@ -6,7 +6,13 @@
 <p align="center"><b>Your secrets, kept well.</b><br/>An offline password manager for Windows and Android, with a browser extension.</p>
 
 <p align="center">
-  <img src="docs/screenshots/vault-dark.png" width="820" alt="Lockwell, dark theme" />
+  <a href="https://apps.microsoft.com/detail/9P2V4Q58TJB1">Microsoft Store</a> ·
+  <a href="https://github.com/MrBlizo/lockwell/releases/latest">Download for Windows and Android</a> ·
+  <a href="docs/SECURITY.md">Security design</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/app-dark.png" width="820" alt="Lockwell, dark theme" />
 </p>
 
 ## What it does
@@ -36,13 +42,16 @@
 
 | | |
 |---|---|
-| <img src="docs/screenshots/vault-light.png" alt="Light theme with attachments and password history" /> | <img src="docs/screenshots/health.png" alt="Health and breach check" /> |
+| <img src="docs/screenshots/extension-unlock.png" alt="Unlocking Lockwell from a login field" /> | <img src="docs/screenshots/extension-menu.png" alt="Picking a login in the field menu" /> |
+| <img src="docs/screenshots/ask-again.png" alt="An item that asks again before showing its secrets" /> | <img src="docs/screenshots/duplicates.png" alt="Duplicate cleanup in Health" /> |
+| <img src="docs/screenshots/first-time-setup.png" alt="First-time setup" /> | <img src="docs/screenshots/start-with-windows.png" alt="Start with Windows and the tray" /> |
+| <img src="docs/screenshots/app-light.png" alt="Light theme" /> | <img src="docs/screenshots/watchtower.png" alt="A Watchtower alert" /> |
 | <img src="docs/screenshots/extension-fill.png" alt="Filling a login in the browser" /> | <img src="docs/screenshots/pairing.png" alt="Approving a browser" /> |
 | <img src="docs/screenshots/extension-signup.png" alt="A suggested password on a sign-up page" /> | <img src="docs/screenshots/extension-card.png" alt="Filling a credit card at checkout" /> |
 | <img src="docs/screenshots/quick-access.png" alt="Quick Access" /> | <img src="docs/screenshots/sync.png" alt="Vault location and OneDrive sync" /> |
 | <img src="docs/screenshots/extension-passkey.png" alt="Saving a passkey in Lockwell" /> | <img src="docs/screenshots/extension-phishing.png" alt="A phishing warning" /> |
 | <img src="docs/screenshots/emergency-kit.png" alt="Emergency Kit" /> | <img src="docs/screenshots/add-to-browser.png" alt="Add Lockwell to a browser" /> |
-| <img src="docs/screenshots/generator.png" alt="Password generator" /> | |
+| <img src="docs/screenshots/generator-dark.png" alt="Password generator" /> | |
 
 *Screenshots use made-up sample data.*
 
@@ -56,6 +65,7 @@
 - Each PC remembers the newest version of the vault it has seen, so an older copy put back in a sync folder can't quietly undo changes.
 - The window never holds keys; copying happens in Rust and the clipboard is cleared after 30 seconds. Lockwell's windows are hidden from screenshots and screen sharing.
 - The extension only gets logins for the site you're on, only after you've approved that browser with a 6-digit code, and nothing while Lockwell is locked.
+- Open source doesn't weaken any of this: the security rests on your master password, not on hidden code. No keys, tokens or signing files are in this repository, and every change is checked automatically for leaked secrets, vulnerable dependencies and readable data in the files Lockwell writes.
 
 Full details: [docs/SECURITY.md](docs/SECURITY.md). Lockwell has **not** been independently audited.
 
@@ -63,7 +73,7 @@ Full details: [docs/SECURITY.md](docs/SECURITY.md). Lockwell has **not** been in
 
 ### The app
 
-Download the `.msi` installer and the extension zip from the [latest release](https://github.com/MrBlizo/lockwell/releases/latest), or build it yourself (below). Install the MSI and open Lockwell. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm (**More info → Run anyway**).
+Get it from the [Microsoft Store](https://apps.microsoft.com/detail/9P2V4Q58TJB1) (updates through the Store), or download the `.msi` installer and the extension zip from the [latest release](https://github.com/MrBlizo/lockwell/releases/latest), or build it yourself (below). Install the MSI and open Lockwell. The installer isn't code-signed yet, so Windows SmartScreen may ask you to confirm (**More info → Run anyway**).
 
 ### Android
 
@@ -114,6 +124,6 @@ Lockwell is a personal project. The Windows-specific parts (Windows Hello, the n
 
 ## License
 
-Lockwell is open source under the [MIT License](LICENSE). Contributions are welcome — please open an issue first for anything security-related.
+Lockwell is open source under the [MIT License](LICENSE). Contributions are welcome. To report a security problem, please use [private vulnerability reporting](.github/SECURITY.md) instead of a public issue.
 
 © 2026 MrBlizo
