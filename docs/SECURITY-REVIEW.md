@@ -1,4 +1,4 @@
-# Lockwell security review — December 2026
+# Lockwell security review, December 2026
 
 A review of Lockwell 1.1's cryptography, vault file format, secret handling and browser
 extension, with the tests used and how to repeat them.
@@ -24,19 +24,19 @@ extension, with the tests used and how to repeat them.
 
 ## Findings
 
-### 1. Tampered key-derivation settings could freeze or crash Lockwell — medium, fixed
+### 1. Tampered key-derivation settings could freeze or crash Lockwell (medium, fixed)
 
 The Argon2id settings live in the vault header, and the header can only be authenticated after
 the key has been derived. The allowed maximum was 4 GiB of memory, 64 passes and 16 lanes, so a
-tampered vault — or a malicious `.lwbackup` file someone sends you — could make Lockwell allocate
+tampered vault (or a malicious `.lwbackup` file someone sends you) could make Lockwell allocate
 4 GiB and work for minutes before saying the file is damaged. No secret was at risk.
 
-**Fix:** the maximum is now 1 GiB, 16 passes and 8 lanes — still 16× the memory and 5× the
-passes Lockwell uses — and a test checks that larger settings are refused in under 50 ms
+**Fix:** the maximum is now 1 GiB, 16 passes and 8 lanes. That is still 16× the memory and 5× the
+passes Lockwell uses, and a test checks that larger settings are refused in under 50 ms
 without allocating anything. Lockwell never writes settings above its defaults, so no existing
 vault is affected.
 
-### 2. Secret-holding types could print passwords in debug output — low, fixed
+### 2. Secret-holding types could print passwords in debug output (low, fixed)
 
 `Item`, `Field` and `HistoryEntry` derived Rust's standard `Debug`, so any future `{:?}` in a
 log line, error or panic message would have printed passwords, notes and earlier passwords in
@@ -45,7 +45,7 @@ plain text. Nothing did this yet.
 **Fix:** these types now print `<hidden>` / `<N chars hidden>` instead of values; a test checks
 that a password, a note and an earlier password never appear.
 
-### 3. "Generate password" in the extension used the browser's clipboard — low, fixed
+### 3. "Generate password" in the extension used the browser's clipboard (low, fixed)
 
 The popup copied with `navigator.clipboard`, which puts the text into Windows clipboard history
 (Win+V) and cloud clipboard, and its 30-second clear stopped when the popup closed.
@@ -58,7 +58,7 @@ The popup copied with `navigator.clipboard`, which puts the text into Windows cl
 ### Independent implementation
 
 `tools/security/open_vault.py` reads a vault using only the format in `SECURITY.md`, with
-**argon2-cffi** (the reference Argon2 C code) and **PyNaCl** (libsodium's XChaCha20-Poly1305) —
+**argon2-cffi** (the reference Argon2 C code) and **PyNaCl** (libsodium's XChaCha20-Poly1305):
 none of the Rust crates Lockwell uses.
 
 ```
@@ -120,5 +120,5 @@ These are listed in `SECURITY.md` §6 and were not changed by this review:
 ## Before trusting it with real passwords
 
 1. Use it alongside your current password manager for a while, with an encrypted backup.
-2. Get an outside review of `crates/core/src/vault/` (about 1,000 lines) — small enough for a
+2. Get an outside review of `crates/core/src/vault/` (about 1,000 lines), small enough for a
    reviewer to read in a day.

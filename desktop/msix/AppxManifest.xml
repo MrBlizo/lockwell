@@ -32,7 +32,7 @@
 
   <Properties>
     <DisplayName>Lockwell</DisplayName>
-    <PublisherDisplayName>Ibrahim Oulkhir</PublisherDisplayName>
+    <PublisherDisplayName>MrBlizo</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <Description>An offline password manager. Your secrets, kept well.</Description>
   </Properties>

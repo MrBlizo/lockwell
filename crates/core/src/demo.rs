@@ -54,8 +54,13 @@ pub fn demo_vault() -> Vault {
             &[("username", "s.tester"), ("password", "correct-Lantern-orbit-42"), ("url", "https://wiki.example.invalid")], 5),
         item(&w, ItemKind::Login, "Expense Portal", false, &["finance"], "",
             &[("username", "s.tester"), ("password", "Expense2019"), ("url", "https://expenses.example.invalid")], 800),
+        // Saved twice (shows duplicate cleanup).
+        item(&p, ItemKind::Login, "Maple Streaming", false, &["entertainment"], "",
+            &[("username", "sam.tester@northwind.invalid"), ("password", "sunshine1"), ("url", "https://maple.invalid")], 210),
     ];
-    for i in items {
+    for mut i in items {
+        // The card asks for the master password again before showing or filling it.
+        i.reprompt = i.kind == ItemKind::CreditCard;
         v.items.push(i);
     }
     v

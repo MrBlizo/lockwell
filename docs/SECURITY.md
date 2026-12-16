@@ -160,6 +160,20 @@ matching (subdomains, public suffixes, ports, IPs, http/https), the breach-check
 the browser bridge: unknown extensions refused, pairing (approve, refuse, re-ask), nothing while
 locked, no fill for the wrong site, save-or-update with history.
 
+Leak tests (`crates/core/tests/leaks.rs`) fill a vault with every kind of data, each holding a
+unique marker (title, username, password, website, notes, one-time-password secret, card number,
+custom field, tag, old password, passkey key and user, attachment name, vault name), then search
+every byte of the vault file, a backup, an encrypted side file, an encrypted attachment and the
+Windows Hello / fingerprint key for each marker as UTF-8, UTF-16, hex, base64 and base64url, in any
+letter case. A further test proves the search does catch a marker that is present.
+
+The **Security checks** workflow runs on every change and weekly: it fails if a private key,
+access token, signing file or vault file is ever committed (`scripts/check-secrets.py`), runs
+`cargo audit` on both Rust workspaces and `npm audit` on both interfaces, and runs the leak tests.
+Every GitHub Action the workflows use is pinned to a commit, checkouts don't keep the GitHub token,
+and Dependabot proposes dependency updates weekly. How to report a problem privately is in
+[.github/SECURITY.md](../.github/SECURITY.md).
+
 ## 6. Known limitations
 
 * **Code running as you wins.** Malware with your Windows user rights can read Lockwell's memory
@@ -255,7 +269,7 @@ extension (service worker) ──native messaging──► lockwell-host.exe ─
   code (from SHA-256 of the key) that the extension shows too, and you approve it. Lockwell stores
   only SHA-256(key) and compares in constant time. Paired browsers can be removed in Settings.
 * **What the extension can ask for:** status; logins matching the page (title, username, whether
-  it has a one-time code — no passwords); the username, password and current one-time code of *one*
+  it has a one-time code; no passwords); the username, password and current one-time code of *one*
   matching login; to save or update a login it saw submitted (you click *Save* on the page first);
   a generated password (using your generator settings); and the cards and identities in the
   vault, listed with title, cardholder or name and a card's last four digits only, until you pick
