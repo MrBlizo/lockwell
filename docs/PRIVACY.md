@@ -2,7 +2,7 @@
 
 *Last updated: December 2026.*
 
-Lockwell is a password manager that keeps your data on your own computer and phone. It is made by Ibrahim Oulkhir as an open-source project (https://github.com/MrBlizo/lockwell).
+Lockwell is a password manager that keeps your data on your own computer and phone. It is made by MrBlizo as an open-source project (https://github.com/MrBlizo/lockwell).
 
 ## What Lockwell collects
 

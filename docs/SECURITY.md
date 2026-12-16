@@ -269,7 +269,7 @@ extension (service worker) ──native messaging──► lockwell-host.exe ─
   code (from SHA-256 of the key) that the extension shows too, and you approve it. Lockwell stores
   only SHA-256(key) and compares in constant time. Paired browsers can be removed in Settings.
 * **What the extension can ask for:** status; logins matching the page (title, username, whether
-  it has a one-time code — no passwords); the username, password and current one-time code of *one*
+  it has a one-time code; no passwords); the username, password and current one-time code of *one*
   matching login; to save or update a login it saw submitted (you click *Save* on the page first);
   a generated password (using your generator settings); and the cards and identities in the
   vault, listed with title, cardholder or name and a card's last four digits only, until you pick

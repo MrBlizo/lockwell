@@ -1,5 +1,9 @@
 **Lockwell for Android.** The same encrypted vault as Lockwell on your computer, on your phone: no account and no Lockwell server.
 
+### New in 1.5.1
+
+- **Security update**: stronger passkey protection, and tests proving nothing you store can be read from the files Lockwell keeps on your phone.
+
 ### New in 1.5
 
 - **Setup in one tap.** The first time you open Lockwell, a short guide makes it the phone's autofill service (Android asks you to confirm), turns it on for Chrome and for passkeys, and sets up fingerprint unlock.

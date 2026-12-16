@@ -17,27 +17,27 @@
 
 ## What it does
 
-- **Vaults and items** — logins, secure notes, credit cards, identities and API credentials, in as many vaults as you like (Personal, Work…), with tags, favourites and fast fuzzy search.
-- **Browser extension** for Chrome, Edge, Brave, Opera and Vivaldi — fills and saves logins through a private connection to the app. It offers to save a login after you sign in or sign up, and to update it when the password changed. On sign-up pages it suggests a strong password; on checkout and address forms it fills your credit cards and identities. Settings → Browser extension has an **Add to** button for each browser on your PC.
-- **Passkeys** — save and use passkeys on websites. They're kept in your vault, so they sync with it and work on every PC where you use Lockwell; *Use another device* hands the request to your browser as usual.
-- **Phishing warnings** — a warning when a page's address imitates a site you have a login for (`paypa1.com`, `paypal-login.com`, look-alike letters), and when you type a saved password on a site it doesn't belong to.
-- **Emergency Kit** — a page to print or save as PDF with where your vault is and how to open it on a new PC.
-- **Windows Hello** — unlock with your face, fingerprint or PIN.
-- **Ask again** — mark sensitive items so showing, copying or filling them needs Windows Hello (or your fingerprint on Android) even while Lockwell is unlocked.
-- **Unlock from the login page** — when Lockwell is locked, the extension's menu on a login field offers **Unlock Lockwell**, then your logins.
-- **Start with Windows** — Lockwell can start locked in the tray, and keeps running there when you close the window, so the extension is always ready.
-- **First-time setup** — after you create a vault, a short guide turns on Windows Hello, adds the browser extension, imports your passwords and saves your Emergency Kit.
-- **Trash and password history** — deleted items can be restored for 30 days; each item keeps its last 10 passwords.
+- **Vaults and items**: logins, secure notes, credit cards, identities and API credentials, in as many vaults as you like (Personal, Work…), with tags, favourites and fast fuzzy search.
+- **Browser extension** for Chrome, Edge, Brave, Opera and Vivaldi. It fills and saves logins through a private connection to the app. It offers to save a login after you sign in or sign up, and to update it when the password changed. On sign-up pages it suggests a strong password; on checkout and address forms it fills your credit cards and identities. Settings → Browser extension has an **Add to** button for each browser on your PC.
+- **Passkeys**: save and use passkeys on websites. They're kept in your vault, so they sync with it and work on every PC where you use Lockwell; *Use another device* hands the request to your browser as usual.
+- **Phishing warnings**: a warning when a page's address imitates a site you have a login for (`paypa1.com`, `paypal-login.com`, look-alike letters), and when you type a saved password on a site it doesn't belong to.
+- **Emergency Kit**: a page to print or save as PDF with where your vault is and how to open it on a new PC.
+- **Windows Hello**: unlock with your face, fingerprint or PIN.
+- **Ask again**: mark sensitive items so showing, copying or filling them needs Windows Hello (or your fingerprint on Android) even while Lockwell is unlocked.
+- **Unlock from the login page**: when Lockwell is locked, the extension's menu on a login field offers **Unlock Lockwell**, then your logins.
+- **Start with Windows**: Lockwell can start locked in the tray, and keeps running there when you close the window, so the extension is always ready.
+- **First-time setup**: after you create a vault, a short guide turns on Windows Hello, adds the browser extension, imports your passwords and saves your Emergency Kit.
+- **Trash and password history**: deleted items can be restored for 30 days; each item keeps its last 10 passwords.
 - **Move and copy between vaults.**
 - **One-time codes (TOTP)** built in, with a countdown ring, and filled by the extension too.
-- **Password generator** — random passwords (up to 128 characters, with minimum digits and symbols, your own symbol set and excluded characters), passphrases (EFF word list) or PINs.
-- **Sync through OneDrive** — keep the vault in any synced folder (OneDrive, Dropbox…). Changes made on different PCs are merged item by item; OneDrive only ever sees the encrypted file. If an older copy of the vault is ever put back in the folder, Lockwell notices and keeps the newer data. On a new PC, choose **I already have a vault**.
-- **File attachments** — up to 25 MB per file, encrypted with the vault key.
-- **Quick Access** — press **Ctrl+Shift+Space** anywhere to find an item and copy its username, password or one-time code.
-- **Health** — weak, reused, old and duplicate passwords, checked on your PC, with one-click **duplicate cleanup**; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords. **Watchtower** notifies you when new problems turn up.
+- **Password generator**: random passwords (up to 128 characters, with minimum digits and symbols, your own symbol set and excluded characters), passphrases (EFF word list) or PINs.
+- **Sync through OneDrive**: keep the vault in any synced folder (OneDrive, Dropbox…). Changes made on different PCs are merged item by item; OneDrive only ever sees the encrypted file. If an older copy of the vault is ever put back in the folder, Lockwell notices and keeps the newer data. On a new PC, choose **I already have a vault**.
+- **File attachments**: up to 25 MB per file, encrypted with the vault key.
+- **Quick Access**: press **Ctrl+Shift+Space** anywhere to find an item and copy its username, password or one-time code.
+- **Health**: weak, reused, old and duplicate passwords, checked on your PC, with one-click **duplicate cleanup**; plus an opt-in **breach check** against Have I Been Pwned that never sends your passwords. **Watchtower** notifies you when new problems turn up.
 - **Import** from 1Password, Bitwarden, Chrome and Firefox CSV exports, KeePass databases (`.kdbx`, with attachments and password history) and Credential Exchange (CXF) files; **export** in the CXF standard to move to another password manager; encrypted backup and restore.
-- **Website icons** — each login shows its site's own icon, fetched from that site (not a third-party icon service) and kept encrypted with your vault. Can be turned off.
-- **Updates from GitHub** — Lockwell checks for a new release when it starts (and once a day while it stays open) and installs it when you click **Install and restart**. Updates are signed, and Lockwell refuses one whose signature doesn't match.
+- **Website icons**: each login shows its site's own icon, fetched from that site (not a third-party icon service) and kept encrypted with your vault. Can be turned off.
+- **Updates from GitHub**: Lockwell checks for a new release when it starts (and once a day while it stays open) and installs it when you click **Install and restart**. Updates are signed, and Lockwell refuses one whose signature doesn't match.
 - **Light and dark themes**, following Windows or set by you.
 
 | | |

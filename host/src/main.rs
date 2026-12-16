@@ -116,8 +116,8 @@ mod tests {
 
     #[test]
     fn store_app_id_from_the_package_folder() {
-        let exe = Path::new(r"C:\Program Files\WindowsApps\IbrahimOulkhir.Lockwell_1.4.2.0_x64__abc123xyz\lockwell.exe");
-        assert_eq!(super::store_app_id(exe).as_deref(), Some("IbrahimOulkhir.Lockwell_abc123xyz!Lockwell"));
+        let exe = Path::new(r"C:\Program Files\WindowsApps\Example.Lockwell_1.4.2.0_x64__abc123xyz\lockwell.exe");
+        assert_eq!(super::store_app_id(exe).as_deref(), Some("Example.Lockwell_abc123xyz!Lockwell"));
         assert_eq!(super::store_app_id(Path::new(r"C:\Program Files\Lockwell\lockwell.exe")), None);
     }
 }
