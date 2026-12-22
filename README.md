@@ -4,6 +4,7 @@ Counted once a day from GitHub's download numbers; Lockwell itself sends nothing
 
 | Day | Windows apps checking for updates | Windows installer downloads | Extension downloads | Android downloads |
 |---|---:|---:|---:|---:|
+| 2026-12-22 | 0 | 0 | 0 | 0 |
 | 2026-12-21 | 0 | 0 | 0 | 0 |
 | 2026-12-20 | 0 | 0 | 0 | 0 |
 | 2026-12-19 | 0 | 0 | 0 | 0 |
